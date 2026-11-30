@@ -4,6 +4,12 @@ import * as prettier from "prettier";
 // A reviewed, explicit adoption scope. Legacy files are added when refactored;
 // this avoids burying meaningful business changes under a repository-wide reflow.
 const files = [
+  "src/features/daily-rentals/backfill-launcher.tsx",
+  "tests/daily-backfill-form.test.tsx",
+  "tests/daily-in-house-backfill.native.ts",
+  "tests/daily-in-house-backfill-upgrade.native.ts",
+  "tests/daily-in-house-backfill-audit.test.ts",
+  "tests/daily-in-house-backfill-action.test.ts",
   "src/features/management/rental-first-dashboard.tsx",
   "src/features/management/rental-first-dashboard.module.css",
   "src/features/management/rental-first-data.ts",
