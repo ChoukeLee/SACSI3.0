@@ -44,7 +44,7 @@ it.each(["admin", "front_desk", "finance", "boss"])(
   "only exposes the backfill entry to administrators (%s)",
   async (role) => {
     await render(role);
-    expect(host.textContent?.includes("补录已结束住宿")).toBe(role === "admin");
+    expect(host.textContent?.includes("补录住宿")).toBe(role === "admin");
   },
 );
 let host: HTMLDivElement, root: Root;
@@ -134,7 +134,7 @@ const calls = (part: string) => fetchMock.mock.calls.filter(([url]) => String(ur
 it("keeps an open backfill and its entered values across focus refresh, including a failed window read", async () => {
   const unit = { id: "unit", building_id: calendarBuilding, unit_no: "204" } as UnitRow;
   await render("admin", calendarWindowFixture({ dailyUnits: [unit] }));
-  await click("补录已结束住宿");
+  await click("补录住宿");
   const field = host.querySelector('[aria-label="合成补录内容"]') as HTMLInputElement;
   expect(field).not.toBeNull();
   field.value = "204，10月21日，现金80000";
