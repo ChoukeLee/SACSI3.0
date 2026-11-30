@@ -19,7 +19,7 @@ export function BackfillLauncher({ units, customers, locale, disabled = false }:
   return (
     <>
       <Button variant="outline" onClick={() => setOpen(true)} disabled={disabled || !units.length}>
-        {locale === "zh" ? "补录已结束住宿" : "Saisir un séjour terminé"}
+        {locale === "zh" ? "补录住宿" : "Saisir un séjour passé"}
       </Button>
       {open && (
         <BackfillPanel

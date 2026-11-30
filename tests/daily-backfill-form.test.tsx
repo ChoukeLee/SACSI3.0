@@ -137,3 +137,66 @@ it("rejects a fractional price rather than silently rounding it", async () => {
   expect(host.textContent).toContain("请核对整数日价");
   expect(submit).not.toHaveBeenCalled();
 });
+it("backfills an occupied stay with a historical arrival and today's planned departure", async () => {
+  await fill();
+  await set("#backfill-stay-status", "checked_in");
+  expect(host.textContent).toContain("计划退房日期");
+  expect(host.textContent).toContain("目前仍在住");
+  await set("#backfill-payment-date", "2026-10-22");
+  await set("#backfill-payment-method", "cash");
+  expect(submit).not.toHaveBeenCalled();
+  await clickConfirm();
+  expect(submit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      stayStatus: "checked_in",
+      checkIn: "2026-10-21",
+      checkOut: "2026-10-22",
+      paymentDate: "2026-10-22",
+      paymentMethod: "cash",
+      requestId: "stable-request",
+    }),
+  );
+});
+it("allows a future planned departure but requires an arrival before today", async () => {
+  await fill();
+  await set("#backfill-stay-status", "checked_in");
+  await set('[data-paid="true"]', "0");
+  await set('[data-checkout="true"]', "2026-10-25");
+  await clickConfirm();
+  expect(submit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      stayStatus: "checked_in",
+      checkOut: "2026-10-25",
+      prepaidAmountXof: 0,
+    }),
+  );
+  submit.mockClear();
+  await set('input[type="date"]', "2026-10-22");
+  await clickConfirm();
+  expect(submit).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("入住日期须早于今天");
+});
+it("keeps completed backfills limited to real past departures when switching modes", async () => {
+  await fill();
+  await set("#backfill-stay-status", "checked_in");
+  await set('[data-checkout="true"]', "2026-10-25");
+  await set("#backfill-stay-status", "checked_out");
+  await clickConfirm();
+  expect(submit).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("已经结束");
+  expect(host.textContent).toContain("实际退房日期");
+});
+it("rejects future payment dates and already-ended in-house date ranges", async () => {
+  await fill();
+  await set("#backfill-stay-status", "checked_in");
+  await set("#backfill-payment-date", "2026-10-23");
+  await set("#backfill-payment-method", "cash");
+  await clickConfirm();
+  expect(submit).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("实际收款日期不能晚于今天");
+  await set('input[type="date"]', "2026-10-19");
+  await set('[data-checkout="true"]', "2026-10-20");
+  await clickConfirm();
+  expect(submit).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("计划退房日期须为今天或之后");
+});

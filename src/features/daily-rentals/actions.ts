@@ -246,6 +246,7 @@ export async function createBackfillBooking(input: {
   unitId: string; customerId: string; checkIn: string; checkOut: string;
   nightlyPriceXof: number; prepaidAmountXof: number; reason: string; notes?: string; requestId: string;
   paymentDate?: string; paymentMethod?: "cash" | "check" | "bank_transfer" | "other";
+  stayStatus?: "checked_in" | "checked_out";
 }) {
   await requireRole("admin");
   const supabase = await createClient();
@@ -255,8 +256,11 @@ export async function createBackfillBooking(input: {
   if (!unitCheck.success) return { success: false, error: unitCheck.error, rejected: true };
   if (input.checkIn >= todayIso()) return { success: false, error: "backfillMustBePastDate", rejected: true };
   const { requestId, ...payload } = input;
-  // Database writes the [历史补录] record, receivable, receipt, ledger and audit together; never changes units.status.
-  return submitFinanceOperation<DailyOperationSnapshot>("daily_backfill", payload, requestId);
+  // The database posts the [历史补录] stay, money and audit atomically. Only an explicit
+  // checked_in backfill changes current occupancy; completed stays retain it.
+  return submitFinanceOperation<DailyOperationSnapshot>(
+    input.stayStatus === "checked_in" ? "daily_backfill_in_house" : "daily_backfill", payload, requestId,
+  );
 }
 
 // ── Confirm ──

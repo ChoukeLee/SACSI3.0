@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { captureOperationFailure } from "@/lib/operation-monitoring";
 
 const errors: Record<string, string> = {
+  invalidFinanceOperation: "当前服务器尚未开放此操作，请更新后再试。",
   financePermissionDenied: "当前账号无权执行此操作。",
   financeAccessDenied: "当前账号无权访问该项目。",
   financeBuildingRequired: "请选择所属楼栋，不能以未分配项目的记录绕过项目权限。",

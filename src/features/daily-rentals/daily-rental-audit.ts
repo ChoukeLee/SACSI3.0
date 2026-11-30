@@ -357,8 +357,9 @@ export function scanDailyRentalIssues(data: AuditSnapshot): QualityIssue[] {
     const unit = unitById.get(b.unit_id as string);
     const label = unit ? `${unit.unit_no ?? "?"}` : "?";
 
-    // 5a. Future date
-    if ((b.check_out as string) >= today) {
+    // A historical arrival may still be occupied with a future planned departure.
+    // Ended backfills may depart today; the database uses the same boundary.
+    if (b.status !== "checked_in" && (b.check_out as string) > today) {
       issues.push(iss(
         `dr_bf_future_${bId.slice(0, 8)}`, "medium", "daily_rental",
         `历史补录订单日期在未来 ${label}`,

@@ -333,6 +333,10 @@
     {
       "file": "20261128102022_asset_operations_confirm_outstanding_period.sql",
       "sha256": "ee102af7d3d20c835d7e41080ced9527c6af87602cbefbeeb5aecec8e10156a3"
+    },
+    {
+      "file": "20261130105908_daily_in_house_backfill.sql",
+      "sha256": "df646706b24550bb0f9a79a6a790f3649fdcb8be8a6b9ea56603dc25f2c57733"
     }
   ],
   "excluded": [

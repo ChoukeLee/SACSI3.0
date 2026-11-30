@@ -178,6 +178,7 @@ export function BookingPanel({
   // ── Backfill form state ──
   const [bfUnitId, setBfUnitId] = useState("");
   const [bfCustomerId, setBfCustomerId] = useState("");
+  const [bfStayStatus, setBfStayStatus] = useState<"checked_in" | "checked_out">("checked_out");
   const [bfCheckIn, setBfCheckIn] = useState("");
   const [bfCheckOut, setBfCheckOut] = useState("");
   const [bfNightlyPrice, setBfNightlyPrice] = useState("40000");
@@ -670,13 +671,22 @@ export function BookingPanel({
       setBfError(formatError("invalidDateRange"));
       return;
     }
-    if (bfCheckIn >= businessDate() || bfCheckOut <= bfCheckIn || bfCheckOut > businessDate()) {
-      setBfError(formatError("backfillMustBeCompleted"));
+    if (
+      bfCheckIn >= businessDate() ||
+      bfCheckOut <= bfCheckIn ||
+      (bfStayStatus === "checked_out" ? bfCheckOut > businessDate() : bfCheckOut < businessDate())
+    ) {
+      setBfError(
+        formatError(
+          bfStayStatus === "checked_out" ? "backfillMustBeCompleted" : "backfillMustBeInHouse",
+        ),
+      );
       return;
     }
     if (
       !Number.isSafeInteger(Number(bfNightlyPrice)) ||
       Number(bfNightlyPrice) <= 0 ||
+      !Number.isSafeInteger(bfTotal) ||
       !Number.isSafeInteger(Number(bfPaidAmount)) ||
       Number(bfPaidAmount) < 0 ||
       Number(bfPaidAmount) > bfTotal
@@ -688,7 +698,7 @@ export function BookingPanel({
       );
       return;
     }
-    if (!bfReason) {
+    if (!bfReason.trim()) {
       setBfError(locale === "zh" ? "请填写补录原因。" : "Veuillez indiquer la raison du backfill.");
       return;
     }
@@ -700,6 +710,14 @@ export function BookingPanel({
       );
       return;
     }
+    if (Number(bfPaidAmount) > 0 && bfPaymentDate > businessDate()) {
+      setBfError(
+        locale === "zh"
+          ? "实际收款日期不能晚于今天。"
+          : "La date d’encaissement ne peut pas être future.",
+      );
+      return;
+    }
     setBfError("");
     await runPanelAction(
       async () => {
@@ -708,6 +726,7 @@ export function BookingPanel({
           customerId: bfCustomerId,
           checkIn: bfCheckIn,
           checkOut: bfCheckOut,
+          ...(bfStayStatus === "checked_in" ? { stayStatus: bfStayStatus } : {}),
           nightlyPriceXof: Number(bfNightlyPrice),
           prepaidAmountXof: Number(bfPaidAmount),
           ...(Number(bfPaidAmount) > 0
@@ -862,11 +881,32 @@ export function BookingPanel({
           {isBackfill && (
             <div className="space-y-3">
               <div className="rounded-lg border border-accentAmber-200 bg-accentAmber-50 p-3 text-xs text-accentAmber-700">
-                {locale === "zh"
-                  ? "历史补录：录入过去已完成的入住记录，不会改变当前房间状态，不会创建保洁任务。"
-                  : "Backfill : enregistrer un sejour passe deja termine. Ne modifie pas l'etat actuel de la chambre."}
+                {bfStayStatus === "checked_in"
+                  ? locale === "zh"
+                    ? "补录过去入住、目前仍在住的住宿。房间将登记为在住，退房日期为计划日期。"
+                    : "Saisir un séjour commencé dans le passé et toujours en cours. La chambre sera occupée ; le départ est prévu."
+                  : locale === "zh"
+                    ? "补录已结束的住宿，填写实际退房日期。不会改变当前房态或创建保洁任务。"
+                    : "Saisir un séjour terminé avec sa date de départ réelle, sans modifier l’état actuel de la chambre ni créer de ménage."}
               </div>
-
+              <div>
+                <label htmlFor="backfill-stay-status" className={labelClass}>
+                  {locale === "zh" ? "住宿状态" : "État du séjour"}
+                </label>
+                <select
+                  id="backfill-stay-status"
+                  value={bfStayStatus}
+                  onChange={(event) =>
+                    setBfStayStatus(event.target.value as "checked_in" | "checked_out")
+                  }
+                  className={inputClass}
+                >
+                  <option value="checked_out">{locale === "zh" ? "已退房" : "Terminé"}</option>
+                  <option value="checked_in">
+                    {locale === "zh" ? "仍在住" : "Toujours en cours"}
+                  </option>
+                </select>
+              </div>
               <div>
                 <label htmlFor="backfill-unit" className={labelClass}>
                   {locale === "zh" ? "房间" : "Chambre"}
@@ -906,11 +946,29 @@ export function BookingPanel({
                   />
                 </div>
                 <div>
-                  <label className={labelClass}>{t.booking.checkOutDate}</label>
+                  <label className={labelClass}>
+                    {bfStayStatus === "checked_in"
+                      ? locale === "zh"
+                        ? "计划退房日期"
+                        : "Départ prévu"
+                      : locale === "zh"
+                        ? "实际退房日期"
+                        : "Départ réel"}
+                  </label>
                   <DateInput
-                    aria-label={t.booking.checkOutDate}
+                    aria-label={
+                      bfStayStatus === "checked_in"
+                        ? locale === "zh"
+                          ? "计划退房日期"
+                          : "Départ prévu"
+                        : locale === "zh"
+                          ? "实际退房日期"
+                          : "Départ réel"
+                    }
                     value={bfCheckOut}
                     onChangeValue={setBfCheckOut}
+                    min={bfStayStatus === "checked_in" ? businessDate() : undefined}
+                    max={bfStayStatus === "checked_out" ? businessDate() : undefined}
                     className={inputClass}
                   />
                 </div>
@@ -976,6 +1034,8 @@ export function BookingPanel({
               )}
               {bfCheckIn && bfCheckOut && (
                 <p className="text-xs text-muted-foreground">
+                  {bfStayStatus === "checked_in" &&
+                    (locale === "zh" ? "计划住宿：" : "Séjour prévu : ")}
                   {bfNights} {locale === "zh" ? "晚 ×" : "nuits ×"}{" "}
                   {parseInt(bfNightlyPrice, 10).toLocaleString()} = {formatXof(bfTotal)}{" "}
                   {parseInt(bfPaidAmount, 10) > 0 && (

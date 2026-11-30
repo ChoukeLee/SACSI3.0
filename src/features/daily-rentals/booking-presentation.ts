@@ -209,6 +209,14 @@ export function formatDailyRentalError(message: string | null | undefined, local
       zh: "历史补录只能录入已经结束的住宿记录。",
       fr: "Le backfill est reserve aux sejours deja termines.",
     },
+    backfillMustBeInHouse: {
+      zh: "入住日期须早于今天，计划退房日期须为今天或之后，且晚于入住日期。",
+      fr: "L’arrivée doit précéder aujourd’hui ; le départ prévu doit être aujourd’hui ou plus tard, après l’arrivée.",
+    },
+    backfillUnitOccupied: {
+      zh: "房间已有在住记录，请先核对原订单，不能重复补录。",
+      fr: "La chambre a déjà un séjour en cours. Vérifiez la réservation existante.",
+    },
     invalidPrice: {
       zh: "每晚价格必须大于 0。",
       fr: "Le prix par nuit doit etre superieur a 0.",
