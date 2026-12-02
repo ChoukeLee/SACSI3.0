@@ -266,7 +266,10 @@ function withApartmentReminder<T extends LeaseRecordAttention>(
   hasBillingConflict: boolean,
 ): T | LeaseRoomAttention | null {
   if (!reminder) return attention;
-  if (attention?.kind === "upcoming" && attention.billCategory === "lease_rent")
+  if (
+    attention?.kind === "upcoming" &&
+    (attention.billCategory === "lease_rent" || attention.billCategory === undefined)
+  )
     return { ...attention, rentReminder: { paidThrough: reminder.dueDate, days: reminder.days! } };
   if (!attention || (attention.kind === "coverage" && !hasBillingConflict)) return reminder;
   return attention;
