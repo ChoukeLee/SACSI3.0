@@ -30,6 +30,22 @@ const contract: LeaseContractRow = {
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
 };
+const apartmentUnit: NonNullable<LeaseWorkbenchInspectorProps["unit"]> = {
+  id: contract.unit_id,
+  building_id: "building-1",
+  code: "SYNTHETIC-UNIT",
+  unit_no: "201",
+  floor_label: "2F",
+  kind: "apartment",
+  asset_subtype: "apartment",
+  status: "leased",
+  area_sqm: null,
+  layout: null,
+  furnishing: null,
+  notes: null,
+  created_at: contract.created_at,
+  updated_at: contract.updated_at,
+};
 const payment = (overrides: Partial<PaymentRow> = {}): PaymentRow => ({
   id: "payment-1",
   customer_id: "customer-1",
@@ -148,6 +164,50 @@ function isVisibleByDisclosure(element: Element) {
 }
 
 describe("LeaseWorkbenchInspector single contract dossier", () => {
+  it("does not present an imported apartment payment day as an agreed exception", async () => {
+    for (const confirmed of [undefined, false]) {
+      await render({
+        projectCode: "SACSI",
+        unit: apartmentUnit,
+        contract: { ...contract, payment_day: 5, payment_day_confirmed: confirmed },
+      });
+      await tab("资料");
+      expect(fact("约定付款日")).toBe("按已交至次日");
+    }
+  });
+
+  it("shows the agreed apartment day only when confirmed and translates the default rule", async () => {
+    await render({
+      projectCode: "SACSI",
+      unit: apartmentUnit,
+      contract: { ...contract, payment_day: 5, payment_day_confirmed: true },
+    });
+    await tab("资料");
+    expect(fact("约定付款日")).toBe("5 号");
+    await render({
+      projectCode: "SACSI",
+      unit: apartmentUnit,
+      locale: "fr",
+      contract: { ...contract, payment_day: 5, payment_day_confirmed: false },
+    });
+    expect(fact("Jour de règlement")).toBe("Le lendemain de la période payée");
+  });
+
+  it("preserves the existing day for non-apartments, other projects and CIMAC", async () => {
+    for (const overrides of [
+      { projectCode: "SACSI", unit: { ...apartmentUnit, asset_subtype: "office" as const } },
+      { projectCode: "OTHER", unit: apartmentUnit },
+      { workArea: "cimac" as const, projectCode: "CIMAC", unit: apartmentUnit },
+    ]) {
+      await render({
+        ...overrides,
+        contract: { ...contract, payment_day: 5, payment_day_confirmed: false },
+      });
+      if (overrides.workArea !== "cimac") await tab("资料");
+      expect(fact("约定付款日")).toBe("5 号");
+    }
+  });
+
   it("restores upcoming payment reminders only for explicit managed unsettled bills within fifteen days", async () => {
     for (const [due_date, label] of [
       ["2026-10-19", "今日应缴"],

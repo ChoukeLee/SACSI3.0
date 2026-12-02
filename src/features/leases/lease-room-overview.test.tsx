@@ -666,3 +666,51 @@ it("retains named floors and marks genuinely unknown floor labels explicitly", (
     ),
   ).toBe("Étage à renseigner");
 });
+
+it("shows both date facts before the reminder window and keeps rent coverage distinct from fee arrears", async () => {
+  const [source] = rows();
+  const base: LeaseRoomOverviewRow = {
+    ...source,
+    paidThrough: "2026-11-30",
+    nextRentDue: "2026-12-10",
+    attention: null,
+    reviewReasons: [],
+  };
+  const state = { embedded: { search: "", filter: "all" as const } };
+  await render([base], vi.fn(), state);
+  const card = () => host.querySelector("[data-room-id]")!;
+  expect(card().textContent).toContain("已交至 2026-11-30");
+  expect(card().textContent).toContain("下期租金应缴 2026-12-10");
+  expect(card().getAttribute("aria-label")).toContain("下期租金应缴 2026-12-10");
+  expect(card().getAttribute("data-follow-up")).toBeNull();
+
+  await render(
+    [
+      {
+        ...base,
+        coverageReminder: {
+          kind: "upcoming",
+          basis: "paid_through",
+          dueDate: "2026-11-30",
+          days: 15,
+          amount: null,
+          amountIsEstimated: false,
+        },
+        attention: {
+          kind: "overdue",
+          billCategory: "property_fee",
+          dueDate: "2026-11-14",
+          days: -1,
+          amount: 100,
+          amountIsEstimated: false,
+        },
+      },
+    ],
+    vi.fn(),
+    state,
+  );
+  expect(card().textContent).toContain("15天后缴租到期");
+  expect(card().textContent).toContain("物业费逾期");
+  expect(card().textContent).toContain("下期租金应缴 2026-12-10");
+  expect(card().getAttribute("data-follow-up")).toBe("overdue");
+});

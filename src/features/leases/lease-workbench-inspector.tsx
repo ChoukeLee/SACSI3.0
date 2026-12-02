@@ -37,6 +37,7 @@ import type {
 
 export interface LeaseWorkbenchInspectorProps {
   workArea?: "sacsi" | "cimac";
+  projectCode?: string;
   /** SACSI is already framed and closable by its parent drawer. */
   embedded?: boolean;
   contract: LeaseContractRow | null;
@@ -97,6 +98,7 @@ export function LeaseWorkbenchInspector(props: LeaseWorkbenchInspectorProps) {
 
 function InspectorContent({
   workArea = "sacsi",
+  projectCode,
   embedded = false,
   contract,
   unit,
@@ -217,6 +219,18 @@ function InspectorContent({
     );
   }
 
+  const isSacsiApartment =
+    rentalRecord &&
+    projectCode === "SACSI" &&
+    (unit?.asset_subtype === "apartment" ||
+      (unit?.asset_subtype == null && unit?.kind === "apartment"));
+  const paymentDayLabel = text("约定付款日", "Jour de règlement");
+  const paymentDayValue =
+    isSacsiApartment && contract.payment_day_confirmed !== true
+      ? text("按已交至次日", "Le lendemain de la période payée")
+      : contract.payment_day
+        ? contract.payment_day + text(" 号", " du mois")
+        : text("待确认", "À confirmer");
   const contractPayments = payments.filter((payment) =>
     paymentBelongsToContract(payment, contract.id),
   );
@@ -517,11 +531,7 @@ function InspectorContent({
                 </summary>
                 <dl className="mt-2 divide-y divide-border/60">
                   <Fact label={text("支付周期", "Règlement")}>{cycle}</Fact>
-                  <Fact label={text("约定付款日", "Jour de règlement")}>
-                    {contract.payment_day
-                      ? contract.payment_day + text(" 号", " du mois")
-                      : text("待确认", "À confirmer")}
-                  </Fact>
+                  <Fact label={paymentDayLabel}>{paymentDayValue}</Fact>
                   <Fact label={text("登记押金", "Caution enregistrée")}>
                     {nativeLease(contract) && Number(contract.deposit_amount_xof) === 0
                       ? text("原币押金待核", "Caution en devise à vérifier")
@@ -591,11 +601,7 @@ function InspectorContent({
                   ) : null}
                 </Fact>
                 <Fact label={text("支付周期", "Règlement")}>{cycle}</Fact>
-                <Fact label={text("约定付款日", "Jour de règlement")}>
-                  {contract.payment_day
-                    ? `${contract.payment_day}${text(" 号", " du mois")}`
-                    : text("待确认", "À confirmer")}
-                </Fact>
+                <Fact label={paymentDayLabel}>{paymentDayValue}</Fact>
                 <Fact
                   label={
                     rentalRecord

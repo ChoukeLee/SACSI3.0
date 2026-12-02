@@ -285,6 +285,7 @@ export function LeaseList({
   const [fEndDate, setFEndDate] = useState("");
   const [fCycle, setFCycle] = useState("monthly");
   const [fPayDay, setFPayDay] = useState(5);
+  const [fPayDayConfirmed, setFPayDayConfirmed] = useState(false);
   const [fRent, setFRent] = useState(0);
   const [fDeposit, setFDeposit] = useState(0);
   const [fDepositReceived, setFDepositReceived] = useState(false);
@@ -1087,6 +1088,12 @@ export function LeaseList({
     () => units.find((unit) => unit.id === fUnitId),
     [fUnitId, units],
   );
+  const isNewSacsiApartment =
+    workArea === "sacsi" &&
+    !!selectedNewUnit &&
+    buildingMap.get(selectedNewUnit.building_id)?.project?.code === "SACSI" &&
+    (selectedNewUnit.asset_subtype === "apartment" ||
+      (selectedNewUnit.asset_subtype == null && selectedNewUnit.kind === "apartment"));
   const generatedLeaseContractNo = useMemo(() => {
     if (!selectedNewUnit || !fStartDate) return "";
     const building = buildingMap.get(selectedNewUnit.building_id);
@@ -1101,6 +1108,7 @@ export function LeaseList({
     setFEndDate("");
     setFCycle("monthly");
     setFPayDay(5);
+    setFPayDayConfirmed(false);
     setFRent(0);
     setFDeposit(0);
     setFDepositReceived(false);
@@ -1293,6 +1301,7 @@ export function LeaseList({
       expectedEndDate: fEndDate,
       paymentCycle: fCycle,
       paymentDay: fPayDay,
+      ...(isNewSacsiApartment ? { paymentDayConfirmed: fPayDayConfirmed } : {}),
       monthlyRentXof: fRent,
       depositAmountXof: fDeposit,
       depositReceived: fDepositReceived,
@@ -2255,6 +2264,7 @@ export function LeaseList({
           >
             <LeaseWorkbenchInspector
               workArea={workArea}
+              projectCode={buildingMap.get(previewUnit?.building_id ?? "")?.project?.code}
               embedded={workArea === "sacsi"}
               contract={previewContract}
               unit={previewUnit}
@@ -2841,8 +2851,8 @@ export function LeaseList({
             />
             <p className="text-xs leading-relaxed text-muted-foreground">
               {locale === "zh"
-                ? "公寓按已交至日期提前15天提醒。未建下期账单时提示待核；应缴金额仍取已建、已核实账单的未收余额。"
-                : "Les appartements sont signalés 15 jours avant la fin de couverture. La prochaine facture reste à vérifier si elle manque ; seuls les soldes des créances vérifiées sont exigibles."}
+                ? "公寓按已交至日期提前15天提醒，尚未出账也会提示。下一期默认次日应缴，有明确约定的按约定。"
+                : "Les appartements sont signalés 15 jours avant la fin de couverture, même sans facture. Par défaut, le prochain loyer est dû le lendemain ; une échéance expressément convenue reste applicable."}
             </p>
             {attentionRows.length === 0 ? (
               <EmptyState
@@ -3016,7 +3026,10 @@ export function LeaseList({
               <label className={labelClass}>{t.form.unit} *</label>
               <select
                 value={fUnitId}
-                onChange={(e) => setFUnitId(e.target.value)}
+                onChange={(e) => {
+                  setFUnitId(e.target.value);
+                  setFPayDayConfirmed(false);
+                }}
                 className={inputClass}
               >
                 <option value="">{t.form.noUnit}</option>
@@ -3059,6 +3072,26 @@ export function LeaseList({
                 <DateInput value={fEndDate} onChangeValue={setFEndDate} className={inputClass} />
               </div>
             </div>
+            {isNewSacsiApartment && (
+              <div className="space-y-1.5">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={fPayDayConfirmed}
+                    onChange={(e) => setFPayDayConfirmed(e.target.checked)}
+                    className="h-4 w-4 rounded border"
+                  />
+                  {locale === "zh"
+                    ? "已明确约定每月固定付款日"
+                    : "Un jour de paiement mensuel fixe est expressément convenu"}
+                </label>
+                <p className="text-xs text-muted-foreground">
+                  {locale === "zh"
+                    ? "未约定固定付款日时，下期租金在已缴至次日到期。"
+                    : "Sans jour fixe convenu, le prochain loyer est dû le lendemain de la période payée."}
+                </p>
+              </div>
+            )}
             <div className="grid grid-cols-3 gap-3">
               <div>
                 <label className={labelClass}>{t.form.paymentCycle}</label>
@@ -3075,15 +3108,27 @@ export function LeaseList({
                 </select>
               </div>
               <div>
-                <label className={labelClass}>{t.form.paymentDay}</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={31}
-                  value={fPayDay}
-                  onChange={(e) => setFPayDay(Number(e.target.value))}
-                  className={inputClass}
-                />
+                <label className={labelClass}>
+                  {isNewSacsiApartment && fPayDayConfirmed
+                    ? locale === "zh"
+                      ? "约定付款日（每月）"
+                      : "Jour convenu (chaque mois)"
+                    : t.form.paymentDay}
+                </label>
+                {isNewSacsiApartment && !fPayDayConfirmed ? (
+                  <p className="py-2 text-sm text-muted-foreground">
+                    {locale === "zh" ? "已缴至次日" : "Lendemain de la période payée"}
+                  </p>
+                ) : (
+                  <input
+                    type="number"
+                    min={1}
+                    max={31}
+                    value={fPayDay}
+                    onChange={(e) => setFPayDay(Number(e.target.value))}
+                    className={inputClass}
+                  />
+                )}
               </div>
               <div>
                 <label className={labelClass}>{t.form.monthlyRent}</label>

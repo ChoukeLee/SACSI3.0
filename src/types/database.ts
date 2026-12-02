@@ -172,6 +172,7 @@ export interface LeaseContractRow {
   actual_end_date: string | null;
   payment_cycle: string;
   payment_day: number;
+  payment_day_confirmed?: boolean;
   monthly_rent_xof: number;
   /** Native-currency rent is never stored in the XOF field. */
   rent_currency?: CurrencyCode;

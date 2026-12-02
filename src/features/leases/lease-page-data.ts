@@ -39,6 +39,7 @@ const CONTRACT_FIELDS = [
   "actual_end_date",
   "payment_cycle",
   "payment_day",
+  "payment_day_confirmed",
   "monthly_rent_xof",
   "rent_currency",
   "monthly_rent_amount",

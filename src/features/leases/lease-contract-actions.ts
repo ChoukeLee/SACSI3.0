@@ -18,6 +18,7 @@ export async function createLeaseContract(input: {
   expectedEndDate: string;
   paymentCycle: string;
   paymentDay: number;
+  paymentDayConfirmed?: boolean;
   monthlyRentXof: number;
   depositAmountXof: number;
   depositReceived: boolean;
