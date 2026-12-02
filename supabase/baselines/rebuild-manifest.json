@@ -337,6 +337,14 @@
     {
       "file": "20261130105908_daily_in_house_backfill.sql",
       "sha256": "df646706b24550bb0f9a79a6a790f3649fdcb8be8a6b9ea56603dc25f2c57733"
+    },
+    {
+      "file": "20261202185309_sacsi_apartment_auto_billing.sql",
+      "sha256": "43a6130d415e1083854baaeb7dd9ce9b370319ec482c45f8e7bc9983477ea55b"
+    },
+    {
+      "file": "20261202185556_sacsi_apartment_schedule_preserve_legacy.sql",
+      "sha256": "fef013046a64ddc950b3d4ad2f9d8bb06cb94bdc4830bcfdaeb0ea41e5096744"
     }
   ],
   "excluded": [
