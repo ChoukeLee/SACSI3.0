@@ -137,6 +137,10 @@ function attentionLabel(
   if (!attention) return null;
   const rentReminder = apartmentRentReminderLabel(attention, zh);
   if (rentReminder) return rentReminder;
+  if (attention.billCategory === "property_fee") {
+    if (attention.kind === "overdue") return zh ? "物业费逾期" : "Charges en retard";
+    if (attention.kind === "upcoming") return zh ? "物业费待缴" : "Charges à payer";
+  }
   if (attention.kind === "unsettled") return zh ? "历史待结清" : "Ancien solde à régler";
   if (attention.kind === "overdue")
     return attention.days === null
@@ -277,6 +281,9 @@ function CompactRoomCard({
       ? "租赁资料待核"
       : "Dossier à vérifier"
     : (attentionLabel(row, zh) ?? (periodReview ? (zh ? "租期待核" : "Période à vérifier") : null));
+  const reminder = apartmentRentReminderLabel(row.coverageReminder ?? null, zh);
+  const extraReminder = reminder !== attention ? reminder : null;
+  const nextRentLabel = zh ? "下期租金应缴" : "Prochain loyer";
   const paidThroughLabel = zh ? "已交至" : "Payé au";
   const paidThrough = row.contract ? (row.paidThrough ?? (zh ? "未登记" : "Non renseigné")) : "—";
   const occupancy =
@@ -295,7 +302,9 @@ function CompactRoomCard({
         tenant,
         occupancy,
         `${paidThroughLabel} ${paidThrough}`,
+        row.nextRentDue && `${nextRentLabel} ${row.nextRentDue}`,
         attention,
+        extraReminder,
       ]
         .filter(Boolean)
         .join(" · ")}
@@ -313,12 +322,29 @@ function CompactRoomCard({
           {paidThroughLabel}{" "}
           {row.paidThrough ? <time dateTime={paidThrough}>{paidThrough}</time> : paidThrough}
         </span>
-        {attention ? (
-          <span className={styles.compactAttention} title={attention}>
-            {attention}
+        {row.nextRentDue ? (
+          <span className={styles.compactPaidThrough}>
+            {nextRentLabel} <time dateTime={row.nextRentDue}>{row.nextRentDue}</time>
           </span>
         ) : null}
       </span>
+      {attention || extraReminder ? (
+        <span className={styles.compactBadges}>
+          {attention ? (
+            <span className={styles.compactAttention} title={attention}>
+              {attention}
+            </span>
+          ) : null}
+          {extraReminder ? (
+            <span
+              className={cn(styles.compactAttention, styles.compactCoverageAttention)}
+              title={extraReminder}
+            >
+              {extraReminder}
+            </span>
+          ) : null}
+        </span>
+      ) : null}
     </button>
   );
 }
@@ -918,6 +944,8 @@ export function LeaseRoomOverview({
                     />
                   );
                 const attention = attentionLabel(row, zh);
+                const reminder = apartmentRentReminderLabel(row.coverageReminder ?? null, zh);
+                const extraReminder = reminder !== attention ? reminder : null;
                 const periodReview =
                   !attention && row.reviewReasons.includes("registered_period_needs_review");
                 return (
@@ -963,7 +991,18 @@ export function LeaseRoomOverview({
                         {row.contract ? (row.paidThrough ?? text("未登记", "Non renseigné")) : "—"}
                       </strong>
                     </span>
+                    {row.nextRentDue ? (
+                      <span className={styles.fact}>
+                        <span>{text("下期租金应缴", "Prochain loyer")}</span>
+                        <time dateTime={row.nextRentDue}>{row.nextRentDue}</time>
+                      </span>
+                    ) : null}
                     <span className={styles.roomFooter}>
+                      {extraReminder ? (
+                        <span className={cn(styles.attention, styles.upcomingAttention)}>
+                          {extraReminder}
+                        </span>
+                      ) : null}
                       {attention ? (
                         <span
                           className={cn(

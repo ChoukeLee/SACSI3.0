@@ -29,6 +29,7 @@ export interface LeaseRoomAttention {
   basis?: "paid_through";
   /** Apartment reminder timing is separate from the bill's payment date and balance. */
   rentReminder?: { paidThrough: string; days: number };
+  billCategory?: "lease_rent" | "property_fee" | "mixed";
   dueDate: string;
   days: number | null;
   amount: number | null;
@@ -46,6 +47,8 @@ export interface LeaseRoomOverviewRow {
   attention: LeaseRoomAttention | null;
   conflict: boolean;
   paidThrough: string | null;
+  nextRentDue?: string;
+  coverageReminder?: LeaseRoomAttention;
   reviewReasons: string[];
 }
 
@@ -128,18 +131,20 @@ function date(value: unknown): value is string {
   );
 }
 
+function isApartment(unit: WorkspaceUnit) {
+  return unit.asset_subtype === "apartment" || (!unit.asset_subtype && unit.kind === "apartment");
+}
+
 /** Remind about current apartment coverage without creating or pricing a bill. */
 export function resolveApartmentPaidThroughReminder(
   record: LeaseContractRow,
   unit: WorkspaceUnit,
   today: string,
 ): LeaseRoomAttention | null {
-  const apartment =
-    unit.asset_subtype === "apartment" || (!unit.asset_subtype && unit.kind === "apartment");
   const commencement = (record as LeaseContractRow & { commencement_state?: string })
     .commencement_state;
   if (
-    !apartment ||
+    !isApartment(unit) ||
     record.status !== "active" ||
     record.actual_end_date ||
     commencement === "not_started" ||
@@ -171,13 +176,17 @@ function currentApartmentReminder(
   input: LeaseRoomOverviewInput,
   reviews: readonly string[],
 ) {
+  const reminder = resolveApartmentPaidThroughReminder(record, unit, input.today);
   if (
-    !reviews.every((reason) => reason === "registered_period_needs_review") ||
+    !reminder ||
+    reviews.some(
+      (reason) => reason !== "registered_period_needs_review" && reason !== "billing_data_conflict",
+    ) ||
     input.contracts.filter((other) => other.unit_id === unit.id && other.status === "active")
       .length !== 1
   )
     return null;
-  return resolveApartmentPaidThroughReminder(record, unit, input.today);
+  return reminder;
 }
 
 function money(value: unknown): number | null {
@@ -194,6 +203,73 @@ function money(value: unknown): number | null {
     Math.abs(minor / 100 - amount) < 0.0000001
     ? minor
     : null;
+}
+
+function nextApartmentRentDue(
+  record: LeaseContractRow,
+  unit: WorkspaceUnit,
+  input: LeaseRoomOverviewInput,
+) {
+  if (!isApartment(unit) || record.status !== "active" || record.actual_end_date) return undefined;
+  if (!date(record.paid_through_date)) return undefined;
+  const nextPeriod = addOneIsoDay(record.paid_through_date);
+  const matching = (input.receivables ?? []).filter((row) => {
+    if (
+      row.source_type !== "lease_contract" ||
+      row.source_id !== record.id ||
+      row.category !== "lease_rent" ||
+      (row.management_status ?? "managed") !== "managed" ||
+      !["pending", "partial", "overdue"].includes(row.status) ||
+      row.currency !== (record.rent_currency ?? "XOF") ||
+      !date(row.due_date) ||
+      (row.unit_id !== null && row.unit_id !== unit.id) ||
+      (row.building_id !== null && row.building_id !== unit.building_id) ||
+      (row.customer_id !== null && row.customer_id !== record.customer_id)
+    )
+      return false;
+    const amount = money(nativeAmount(row));
+    const paid = money(nativePaid(row));
+    return amount !== null && paid !== null && paid < amount;
+  });
+  // A known service period proves the bill belongs to the next uncovered cycle.
+  // Legacy bills without dates are only candidates on or after that boundary.
+  const dated = matching.filter(
+    (row) =>
+      row.service_period_start === nextPeriod &&
+      date(row.service_period_end) &&
+      row.service_period_end >= nextPeriod,
+  );
+  const candidates = dated.length
+    ? dated
+    : matching.filter(
+        (row) =>
+          row.service_period_start == null &&
+          row.service_period_end == null &&
+          row.due_date >= nextPeriod,
+      );
+  return candidates.map((row) => row.due_date).sort()[0];
+}
+
+function billCategory(
+  categories: Iterable<ReceivableRow["category"]>,
+): LeaseRoomAttention["billCategory"] {
+  const values = new Set(categories);
+  if (values.size > 1) return "mixed";
+  if (values.has("lease_rent")) return "lease_rent";
+  if (values.has("property_fee")) return "property_fee";
+  return undefined;
+}
+
+function withApartmentReminder<T extends LeaseRecordAttention>(
+  attention: T | null,
+  reminder: LeaseRoomAttention | null,
+  hasBillingConflict: boolean,
+): T | LeaseRoomAttention | null {
+  if (!reminder) return attention;
+  if (attention?.kind === "upcoming" && attention.billCategory === "lease_rent")
+    return { ...attention, rentReminder: { paidThrough: reminder.dueDate, days: reminder.days! } };
+  if (!attention || (attention.kind === "coverage" && !hasBillingConflict)) return reminder;
+  return attention;
 }
 
 function coverage(record: LeaseContractRow, today: string): LeaseRoomAttention {
@@ -457,6 +533,7 @@ function billingAttention(
     CurrencyCode,
     { outstanding: number; overdue: number; nextDue: string | null }
   >();
+  const openBills: { row: ReceivableRow; balance: number }[] = [];
   const seen = new Set<string>();
   for (const row of rows) {
     const currency = row.currency as CurrencyCode;
@@ -481,6 +558,7 @@ function billingAttention(
     }
     seen.add(row.id);
     const balance = Math.max(0, amount - paid);
+    if (balance > 0) openBills.push({ row, balance });
     const group = groups.get(currency) ?? { outstanding: 0, overdue: 0, nextDue: null };
     group.outstanding += balance;
     if (row.due_date < input.today) group.overdue += balance;
@@ -490,14 +568,20 @@ function billingAttention(
   }
   const anchor = monthlyRentAnchor(record, unit, input);
   const candidates: LeaseRoomAttention[] = [];
+  const reminder = currentApartmentReminder(record, unit, input, reviews);
   for (const [currency, group] of groups) {
+    const rowsInCurrency = openBills.filter(({ row }) => row.currency === currency);
     const attention = monthlyBillingAttention(
       record,
       input.today,
       currency,
       group,
       anchor,
-      currentApartmentReminder(record, unit, input, reviews),
+      rowsInCurrency.some(
+        ({ row }) => row.category === "lease_rent" && row.due_date === group.nextDue,
+      )
+        ? reminder
+        : null,
     );
     if (!attention) continue;
     if (attention.kind === "upcoming") {
@@ -505,16 +589,17 @@ function billingAttention(
       through.setUTCDate(through.getUTCDate() + 15);
       const end = [through.toISOString().slice(0, 10), attention.dueDate].sort()[1];
       // Amounts outside the reminder window do not inflate the imminent bill.
-      attention.amount =
-        rows
-          .filter(
-            (row) =>
-              row.currency === currency && row.due_date >= input.today && row.due_date <= end,
-          )
-          .reduce(
-            (sum, row) => sum + Math.max(0, money(nativeAmount(row))! - money(nativePaid(row))!),
-            0,
-          ) / 100;
+      const due = rowsInCurrency.filter(
+        ({ row }) => row.due_date >= input.today && row.due_date <= end,
+      );
+      attention.amount = due.reduce((sum, row) => sum + row.balance, 0) / 100;
+      attention.billCategory = billCategory(due.map(({ row }) => row.category));
+    } else if (attention.kind === "overdue") {
+      const categories = rowsInCurrency
+        .filter(({ row }) => row.due_date < input.today)
+        .map(({ row }) => row.category);
+      if (attention.amountIsEstimated) categories.push("lease_rent");
+      attention.billCategory = billCategory(categories);
     }
     candidates.push(attention);
   }
@@ -525,7 +610,13 @@ function billingAttention(
     first &&
     candidates.some((other) => other.kind === first.kind && other.currency !== first.currency)
   )
-    return { ...first, amount: null, currency: undefined, amountIsEstimated: false };
+    return {
+      ...first,
+      amount: null,
+      currency: undefined,
+      amountIsEstimated: false,
+      billCategory: "mixed",
+    };
   return first;
 }
 
@@ -605,22 +696,13 @@ export function buildLeaseRoomOverview(input: LeaseRoomOverviewInput): LeaseRoom
     const paidThrough =
       contract && date(contract.paid_through_date) ? contract.paid_through_date : null;
     const billAttention = contract ? billingAttention(contract, unit, input, reviews) : null;
-    const reminder =
-      contract && reviews.every((reason) => reason === "registered_period_needs_review")
-        ? resolveApartmentPaidThroughReminder(contract, unit, input.today)
-        : null;
-    const attention =
-      reminder && billAttention?.kind === "upcoming"
-        ? {
-            ...billAttention,
-            rentReminder: { paidThrough: reminder.dueDate, days: reminder.days! },
-          }
-        : reminder &&
-            (!billAttention ||
-              (billAttention.kind === "coverage" &&
-                !((input.summaries?.[contract!.id]?.outstanding ?? 0) > 0)))
-          ? reminder
-          : billAttention;
+    const reminder = contract ? currentApartmentReminder(contract, unit, input, reviews) : null;
+    const attention = withApartmentReminder(
+      billAttention,
+      reminder,
+      reviews.includes("billing_data_conflict") ||
+        !!(contract && (input.summaries?.[contract.id]?.outstanding ?? 0) > 0),
+    );
     return {
       unit,
       building: buildings.get(unit.building_id) ?? null,
@@ -631,6 +713,8 @@ export function buildLeaseRoomOverview(input: LeaseRoomOverviewInput): LeaseRoom
       attention,
       conflict,
       paidThrough,
+      nextRentDue: contract ? nextApartmentRentDue(contract, unit, input) : undefined,
+      coverageReminder: reminder ?? undefined,
       reviewReasons: reviews,
     };
   });
@@ -715,7 +799,12 @@ function recordBilling(
     }
   >();
   const uncertain: ReceivableRow[] = [];
-  const payable: { currency: CurrencyCode; balance: number; dueDate: string }[] = [];
+  const payable: {
+    currency: CurrencyCode;
+    balance: number;
+    dueDate: string;
+    category: ReceivableRow["category"];
+  }[] = [];
   const seen = new Set<string>();
   for (const row of rows) {
     const currency = row.currency as CurrencyCode;
@@ -766,7 +855,7 @@ function recordBilling(
       uncertain.push(row);
       continue;
     }
-    payable.push({ currency, balance: open!, dueDate: row.due_date });
+    payable.push({ currency, balance: open!, dueDate: row.due_date, category: row.category });
     const key = `${currency}:${row.category}`;
     const group = groups.get(key) ?? {
       currency,
@@ -803,6 +892,7 @@ function recordBilling(
   const candidates: LeaseRecordAttention[] = [];
   for (const [currency, total] of currencies) {
     if (!total.nextDue) continue;
+    const billsInCurrency = payable.filter((bill) => bill.currency === currency);
     if (historical) {
       const overdue = total.overdue > 0;
       candidates.push({
@@ -822,20 +912,28 @@ function recordBilling(
         currency,
         total,
         anchor,
-        currentApartmentReminder(record, unit, input, reviews),
+        billsInCurrency.some(
+          (bill) => bill.category === "lease_rent" && bill.dueDate === total.nextDue,
+        )
+          ? currentApartmentReminder(record, unit, input, reviews)
+          : null,
       );
       if (resolved) {
         if (resolved.kind === "upcoming") {
           const end = new Date(`${input.today}T00:00:00Z`);
           end.setUTCDate(end.getUTCDate() + 15);
           const through = [end.toISOString().slice(0, 10), resolved.dueDate].sort()[1];
-          resolved.amount =
-            payable
-              .filter(
-                (row) =>
-                  row.currency === currency && row.dueDate >= input.today && row.dueDate <= through,
-              )
-              .reduce((sum, row) => sum + row.balance, 0) / 100;
+          const due = billsInCurrency.filter(
+            (bill) => bill.dueDate >= input.today && bill.dueDate <= through,
+          );
+          resolved.amount = due.reduce((sum, bill) => sum + bill.balance, 0) / 100;
+          resolved.billCategory = billCategory(due.map((bill) => bill.category));
+        } else if (resolved.kind === "overdue") {
+          const categories = billsInCurrency
+            .filter((bill) => bill.dueDate < input.today)
+            .map((bill) => bill.category);
+          if (resolved.amountIsEstimated) categories.push("lease_rent");
+          resolved.billCategory = billCategory(categories);
         }
         candidates.push(resolved);
       }
@@ -850,7 +948,13 @@ function recordBilling(
       (other) => other.kind === attention!.kind && other.currency !== attention!.currency,
     )
   )
-    attention = { ...attention, amount: null, currency: undefined, amountIsEstimated: false };
+    attention = {
+      ...attention,
+      amount: null,
+      currency: undefined,
+      amountIsEstimated: false,
+      billCategory: "mixed",
+    };
   if (attention) return { balances, attention };
   if (historical) {
     if (
@@ -892,24 +996,14 @@ export function buildLeaseRecordOverview(input: LeaseRoomOverviewInput): LeaseRe
       if (historical && date(record.actual_end_date) && record.actual_end_date > input.today)
         reviews.push("record_status_end_conflict");
       const financial = recordBilling(record, unit, historical, input, reviews);
-      const reminder =
-        ownsRoomState &&
-        !historical &&
-        reviews.every((reason) => reason === "registered_period_needs_review")
-          ? resolveApartmentPaidThroughReminder(record, unit, input.today)
-          : null;
-      const attention =
-        reminder && financial.attention?.kind === "upcoming"
-          ? {
-              ...financial.attention,
-              rentReminder: { paidThrough: reminder.dueDate, days: reminder.days! },
-            }
-          : reminder &&
-              (!financial.attention ||
-                (financial.attention.kind === "coverage" &&
-                  !((input.summaries?.[record.id]?.outstanding ?? 0) > 0)))
-            ? reminder
-            : financial.attention;
+      const reminder = ownsRoomState && !historical ? (room.coverageReminder ?? null) : null;
+      const attention = withApartmentReminder(
+        financial.attention,
+        reminder,
+        reviews.includes("billing_data_conflict") ||
+          reviews.includes("historical_balance_requires_review") ||
+          (input.summaries?.[record.id]?.outstanding ?? 0) > 0,
+      );
       const occupancy: LeaseRoomOccupancy = historical
         ? "unknown"
         : conflict

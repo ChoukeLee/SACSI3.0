@@ -57,6 +57,7 @@ type FixtureTerms = {
   buildingCode?: string;
   cycle?: string;
   day?: number;
+  dayConfirmed?: boolean;
   start?: string;
   through?: string;
   end?: string;
@@ -70,6 +71,7 @@ async function seed({
   buildingCode,
   cycle = "monthly",
   day = 1,
+  dayConfirmed = false,
   start = "2025-01-01",
   through = "2026-11-30",
   end = "2028-12-31",
@@ -123,6 +125,11 @@ async function seed({
       sourceReference,
     ],
   );
+  if (dayConfirmed) {
+    await db.query("update public.lease_contracts set payment_day_confirmed=true where id=$1", [
+      fixture.contract,
+    ]);
+  }
   return fixture;
 }
 
@@ -187,7 +194,7 @@ async function snapshot(f: Fixture, requestId: string) {
 }
 
 it("schedules new unmarked apartments and clamps a payment day of 31 in February", async () => {
-  const f = await seed({ start: "2025-01-31", through: "2026-02-27", day: 31 });
+  const f = await seed({ start: "2025-01-31", through: "2026-02-27", day: 31, dayConfirmed: true });
   const other = await cluster.connect();
   try {
     await Promise.all([schedule(f), schedule(f, other)]);
@@ -213,7 +220,7 @@ it.each([
   { cycle: "semiannual", currency: "CNY", finish: "2027-05-31", xof: "0.00", native: "19200.00" },
   { cycle: "annual", currency: "USD", finish: "2027-11-30", xof: "0.00", native: "38400.00" },
 ] as const)("preserves $cycle terms and $currency denomination", async (test) => {
-  const f = await seed({ cycle: test.cycle, currency: test.currency, day: 21 });
+  const f = await seed({ cycle: test.cycle, currency: test.currency, day: 21, dayConfirmed: true });
   expect(await schedule(f)).not.toBeNull();
   expect(await bills(f)).toEqual([
     expect.objectContaining({
@@ -228,6 +235,57 @@ it.each([
     }),
   ]);
 });
+
+it("uses the day after paid-through unless the lease has an agreed payment date", async () => {
+  const imported = await seed({ day: 31 });
+  const agreed = await seed({ day: 31, dayConfirmed: true });
+  await schedule(imported);
+  await schedule(agreed);
+  expect(await bills(imported)).toEqual([
+    expect.objectContaining({ due: "2026-12-01", start: "2026-12-01", finish: "2026-12-31" }),
+  ]);
+  expect(await bills(agreed)).toEqual([
+    expect.objectContaining({ due: "2026-12-31", start: "2026-12-01", finish: "2026-12-31" }),
+  ]);
+});
+
+it.each([false, true])(
+  "applies the same rule when creating an apartment lease (agreement %s)",
+  async (confirmed) => {
+    const f = await seed();
+    await db.query("delete from public.lease_contracts where id=$1", [f.contract]);
+    await db.query(
+      "update public.units set status='available',occupancy_verified=true where id=$1",
+      [f.unit],
+    );
+    await login();
+    const created = (
+      await db.query("select public.lease_lifecycle_rpc('create',$1,$2) result", [
+        {
+          unitId: f.unit,
+          customerId: f.customer,
+          startDate: "2026-10-23",
+          expectedEndDate: "2026-12-22",
+          paymentCycle: "monthly",
+          paymentDay: 31,
+          paymentDayConfirmed: confirmed,
+          monthlyRentXof: 650000,
+          depositAmountXof: 0,
+          rentFreeDays: 0,
+          status: "active",
+        },
+        randomUUID(),
+      ])
+    ).rows[0].result.data;
+    expect(created.payment_day_confirmed).toBe(confirmed);
+    await owner();
+    const scheduled = await bills({ ...f, contract: created.id });
+    expect(scheduled.map((r) => [r.due, r.start])).toEqual([
+      [confirmed ? "2026-10-31" : "2026-10-23", "2026-10-23"],
+      [confirmed ? "2026-11-30" : "2026-11-23", "2026-11-23"],
+    ]);
+  },
+);
 
 it("preserves the confirmed end date, scope, and existing conflicting billing", async () => {
   for (const terms of [

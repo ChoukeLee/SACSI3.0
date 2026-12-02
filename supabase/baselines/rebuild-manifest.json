@@ -345,6 +345,10 @@
     {
       "file": "20261202185556_sacsi_apartment_schedule_preserve_legacy.sql",
       "sha256": "fef013046a64ddc950b3d4ad2f9d8bb06cb94bdc4830bcfdaeb0ea41e5096744"
+    },
+    {
+      "file": "20261202191457_sacsi_apartment_paid_coverage_due_dates.sql",
+      "sha256": "0d4b6727d1847f223eb21156b0f9d659e582e2f335719a1477394c191b8e41e6"
     }
   ],
   "excluded": [

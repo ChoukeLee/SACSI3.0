@@ -396,3 +396,63 @@ it("preserves complete inventory and refuses foreign or duplicate bill identitie
     decodeLeaseRoomReceivables([bill({ unit_id: "other" })], data.contracts, data.units),
   ).toThrow();
 });
+
+it("keeps the 15-day coverage countdown and the bill due date separate for agreed dates", () => {
+  const data = input();
+  data.today = "2026-11-15";
+  Object.assign(data.contracts[0], { paid_through_date: "2026-11-30" });
+  const rent = bill({
+    due_date: "2026-12-10",
+    service_period_start: "2026-12-01",
+    service_period_end: "2026-12-31",
+  });
+
+  const unbilled = buildLeaseRoomOverview(data)[0];
+  expect(unbilled).toMatchObject({
+    attention: { kind: "upcoming", basis: "paid_through", days: 15, amount: null },
+  });
+  expect(unbilled.nextRentDue).toBeUndefined();
+
+  data.receivables = [rent];
+  expect(buildLeaseRoomOverview(data)[0]).toMatchObject({
+    nextRentDue: "2026-12-10",
+    coverageReminder: { days: 15, dueDate: "2026-11-30" },
+  });
+
+  data.today = "2026-12-10";
+  expect(buildLeaseRoomOverview(data)[0].attention).toMatchObject({
+    kind: "upcoming",
+    dueDate: "2026-12-10",
+    days: 0,
+  });
+  data.today = "2026-12-11";
+  expect(buildLeaseRoomOverview(data)[0].attention).toMatchObject({
+    kind: "overdue",
+    dueDate: "2026-12-10",
+    days: -1,
+  });
+});
+
+it("shows a rent coverage reminder independently of the property-fee bill", () => {
+  const data = input();
+  data.today = "2026-11-15";
+  Object.assign(data.contracts[0], { paid_through_date: "2026-11-30" });
+  data.receivables = [bill({ category: "property_fee", due_date: "2026-11-14" })];
+
+  const [room] = buildLeaseRoomOverview(data);
+  expect(room).toMatchObject({
+    coverageReminder: { kind: "upcoming", days: 15, dueDate: "2026-11-30" },
+    attention: { kind: "overdue", billCategory: "property_fee", amount: 100 },
+  });
+  expect(room.nextRentDue).toBeUndefined();
+
+  data.receivables = [bill({ category: "property_fee", due_date: "2026-11-20" })];
+  for (const [view] of [buildLeaseRoomOverview(data), buildLeaseRecordOverview(data)]) {
+    expect(view.attention).toMatchObject({
+      kind: "upcoming",
+      billCategory: "property_fee",
+      dueDate: "2026-11-20",
+    });
+    expect(view.attention?.rentReminder).toBeUndefined();
+  }
+});

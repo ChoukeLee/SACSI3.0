@@ -44,6 +44,8 @@ const fact = (label: string, children: ReactNode) => (
 
 /** SACSI viewing surface. Its caller retains all fresh-detail and operation guards. */
 export function LeaseRentalInspector({
+  workArea = "sacsi",
+  projectCode,
   contract,
   unit,
   customer,
@@ -111,6 +113,18 @@ export function LeaseRentalInspector({
       </aside>
     );
 
+  const isSacsiApartment =
+    workArea === "sacsi" &&
+    projectCode === "SACSI" &&
+    (unit?.asset_subtype === "apartment" ||
+      (unit?.asset_subtype == null && unit?.kind === "apartment"));
+  const paymentDayLabel = text("约定付款日", "Jour de règlement");
+  const paymentDayValue =
+    isSacsiApartment && contract.payment_day_confirmed !== true
+      ? text("按已交至次日", "Le lendemain de la période payée")
+      : contract.payment_day
+        ? contract.payment_day + text(" 号", " du mois")
+        : text("待确认", "À confirmer");
   const rows = payments.filter((p) => paymentBelongsToContract(p, contract.id));
   const bills = receivables.filter(
     (r) => r.source_type === "lease_contract" && r.source_id === contract.id,
@@ -481,12 +495,7 @@ export function LeaseRentalInspector({
                   ? fact(text("实际结束", "Fin réelle"), contract.actual_end_date)
                   : null}
                 {fact(text("支付周期", "Règlement"), cycle)}
-                {fact(
-                  text("约定付款日", "Jour de règlement"),
-                  contract.payment_day
-                    ? contract.payment_day + text(" 号", " du mois")
-                    : text("待确认", "À confirmer"),
-                )}
+                {fact(paymentDayLabel, paymentDayValue)}
                 {fact(
                   text("登记押金", "Caution enregistrée"),
                   isNative && Number(contract.deposit_amount_xof) === 0

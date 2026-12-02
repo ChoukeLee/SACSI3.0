@@ -91,7 +91,6 @@
 }
 .compactRoom {
   display: grid;
-  container: lease-room-card / inline-size;
   min-width: 0;
   grid-template-rows: 1.375rem auto;
   align-content: start;
@@ -153,19 +152,21 @@
 .compactRoomFacts {
   display: grid;
   min-width: 0;
-  grid-template: var(--lease-room-facts, repeat(2, 1.375rem) / minmax(0, 1fr));
-  align-items: center;
-  column-gap: 0.35rem;
+  gap: 0.125rem;
+  line-height: 1.375rem;
 }
-@container lease-room-card (min-width: 13rem) {
-  .compactRoomFacts:lang(zh) {
-    --lease-room-facts: 1.375rem / minmax(0, 1fr) fit-content(45%);
-  }
+.compactBadges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
 }
-@container lease-room-card (min-width: 15rem) {
-  .compactRoomFacts {
-    --lease-room-facts: 1.375rem / minmax(0, 1fr) fit-content(45%);
-  }
+.compactCoverageAttention {
+  --lease-room-badge: #e4efff;
+  --lease-room-ink: #325b9b;
+}
+:global(.dark) .compactCoverageAttention {
+  --lease-room-badge: #324666;
+  --lease-room-ink: #bed6ff;
 }
 .compactPaidThrough time {
   color: hsl(var(--foreground));
