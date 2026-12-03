@@ -3,7 +3,7 @@ import type { CurrencyCode } from "@/types/domain";
 import type { WorkspaceUnit } from "@/features/contracts/workspace-model";
 import type { ContractReceivableSummary } from "@/features/contracts/contract-list-model";
 import type { LeaseBuilding } from "./project-scope";
-import { leaseTenantDisplayName } from "./lease-display-model";
+import { APARTMENT_RENT_PERIOD_REVIEW, leaseTenantDisplayName } from "./lease-display-model";
 import {
   addAnchoredUtcMonths,
   addOneIsoDay,
@@ -180,7 +180,10 @@ function currentApartmentReminder(
   if (
     !reminder ||
     reviews.some(
-      (reason) => reason !== "registered_period_needs_review" && reason !== "billing_data_conflict",
+      (reason) =>
+        reason !== "registered_period_needs_review" &&
+        reason !== "billing_data_conflict" &&
+        reason !== APARTMENT_RENT_PERIOD_REVIEW,
     ) ||
     input.contracts.filter((other) => other.unit_id === unit.id && other.status === "active")
       .length !== 1
@@ -205,49 +208,120 @@ function money(value: unknown): number | null {
     : null;
 }
 
-function nextApartmentRentDue(
+const rentCycleMonths = new Map([
+  ["monthly", 1],
+  ["two_months", 2],
+  ["quarterly", 3],
+  ["semiannual", 6],
+  ["annual", 12],
+]);
+
+function fullApartmentRentPeriodEnd(record: LeaseContractRow, nextPeriod: string) {
+  const months = rentCycleMonths.get(record.payment_cycle);
+  if (!months || !date(record.start_date)) return undefined;
+  const rentStart = new Date(`${record.start_date}T00:00:00Z`);
+  rentStart.setUTCDate(rentStart.getUTCDate() + (record.rent_free_days ?? 0));
+  if (nextPeriod < rentStart.toISOString().slice(0, 10)) return undefined;
+
+  const contractDay = Number(record.start_date.slice(-2));
+  const anchorDay =
+    addAnchoredUtcMonths(nextPeriod, 0, contractDay) === nextPeriod ? contractDay : undefined;
+  const end = new Date(`${addAnchoredUtcMonths(nextPeriod, months, anchorDay)}T00:00:00Z`);
+  end.setUTCDate(end.getUTCDate() - 1);
+  const periodEnd = end.toISOString().slice(0, 10);
+  if (
+    record.expected_end_confirmed === true &&
+    (!date(record.expected_end_date) || record.expected_end_date < periodEnd)
+  )
+    return undefined;
+  return periodEnd;
+}
+
+function apartmentRentBilling(
   record: LeaseContractRow,
   unit: WorkspaceUnit,
   input: LeaseRoomOverviewInput,
 ) {
-  if (!isApartment(unit) || record.status !== "active" || record.actual_end_date) return undefined;
-  if (!date(record.paid_through_date)) return undefined;
-  const nextPeriod = addOneIsoDay(record.paid_through_date);
-  const matching = (input.receivables ?? []).filter((row) => {
+  if (!isApartment(unit) || record.status !== "active" || record.actual_end_date) return null;
+  const commencement = (record as LeaseContractRow & { commencement_state?: string })
+    .commencement_state;
+  const matching = (input.receivables ?? []).flatMap((row) => {
     if (
       row.source_type !== "lease_contract" ||
       row.source_id !== record.id ||
       row.category !== "lease_rent" ||
-      (row.management_status ?? "managed") !== "managed" ||
-      !["pending", "partial", "overdue"].includes(row.status) ||
+      row.management_status === "excluded" ||
+      !["pending", "partial", "overdue", "paid"].includes(row.status) ||
       row.currency !== (record.rent_currency ?? "XOF") ||
       !date(row.due_date) ||
       (row.unit_id !== null && row.unit_id !== unit.id) ||
       (row.building_id !== null && row.building_id !== unit.building_id) ||
       (row.customer_id !== null && row.customer_id !== record.customer_id)
     )
-      return false;
+      return [];
     const amount = money(nativeAmount(row));
     const paid = money(nativePaid(row));
-    return amount !== null && paid !== null && paid < amount;
-  });
-  // A known service period proves the bill belongs to the next uncovered cycle.
-  // Legacy bills without dates are only candidates on or after that boundary.
-  const dated = matching.filter(
-    (row) =>
-      row.service_period_start === nextPeriod &&
+    if (amount === null || amount === 0 || paid === null || (row.status === "paid" && paid < amount))
+      return [];
+    const period =
+      date(row.service_period_start) &&
       date(row.service_period_end) &&
-      row.service_period_end >= nextPeriod,
+      row.service_period_start <= row.service_period_end
+        ? { start: row.service_period_start, end: row.service_period_end }
+        : null;
+    return [{ row, open: paid < amount, period }];
+  });
+  let needsReview = matching.some(
+    ({ row, open, period }) => open && !period && row.notes?.includes("【账期待核】"),
   );
-  const candidates = dated.length
-    ? dated
-    : matching.filter(
-        (row) =>
-          row.service_period_start == null &&
-          row.service_period_end == null &&
-          row.due_date >= nextPeriod,
-      );
-  return candidates.map((row) => row.due_date).sort()[0];
+  if (
+    commencement === "not_started" ||
+    commencement === "pending_project_opening" ||
+    !date(record.paid_through_date)
+  )
+    return { needsReview, nextDue: undefined };
+  const nextPeriod = addOneIsoDay(record.paid_through_date);
+  const managed = matching.filter(({ row }) => (row.management_status ?? "managed") === "managed");
+  const dated = managed
+    .flatMap(({ row, open, period }) =>
+      period && period.end >= nextPeriod ? [{ ...period, due: row.due_date, open }] : [],
+    )
+    .sort((a, b) => a.start.localeCompare(b.start) || a.due.localeCompare(b.due));
+  const latestUndatedDue = managed
+    .filter(({ open, period }) => open && !period)
+    .map(({ row }) => row.due_date)
+    .sort()
+    .at(-1);
+  if (
+    input.buildings.some(
+      (building) => building.id === unit.building_id && building.project?.code === "SACSI",
+    )
+  ) {
+    // An open undated bill due after the boundary can make a gap uncertain.
+    const expectedEnd = fullApartmentRentPeriodEnd(record, nextPeriod);
+    let boundary = nextPeriod;
+    for (const period of dated) {
+      if (
+        period.start < boundary ||
+        (period.start > boundary && (!latestUndatedDue || latestUndatedDue < boundary)) ||
+        (expectedEnd && period.start === nextPeriod && period.end !== expectedEnd)
+      )
+        needsReview = true;
+      if (period.end >= boundary) boundary = addOneIsoDay(period.end);
+    }
+  }
+  const nextDated = dated.find((period) => period.open);
+  const nextUndated = managed
+    .filter(
+      ({ row, open }) =>
+        open &&
+        row.service_period_start == null &&
+        row.service_period_end == null &&
+        row.due_date >= nextPeriod,
+    )
+    .map(({ row }) => row.due_date)
+    .sort()[0];
+  return { needsReview, nextDue: nextDated?.due ?? nextUndated };
 }
 
 function billCategory(
@@ -698,6 +772,8 @@ export function buildLeaseRoomOverview(input: LeaseRoomOverviewInput): LeaseRoom
     if (!conflict && condition === "locked") occupancy = "locked";
     const paidThrough =
       contract && date(contract.paid_through_date) ? contract.paid_through_date : null;
+    const rentBilling = contract ? apartmentRentBilling(contract, unit, input) : null;
+    if (rentBilling?.needsReview) reviews.push(APARTMENT_RENT_PERIOD_REVIEW);
     const billAttention = contract ? billingAttention(contract, unit, input, reviews) : null;
     const reminder = contract ? currentApartmentReminder(contract, unit, input, reviews) : null;
     const attention = withApartmentReminder(
@@ -716,7 +792,7 @@ export function buildLeaseRoomOverview(input: LeaseRoomOverviewInput): LeaseRoom
       attention,
       conflict,
       paidThrough,
-      nextRentDue: contract ? nextApartmentRentDue(contract, unit, input) : undefined,
+      nextRentDue: rentBilling?.nextDue,
       coverageReminder: reminder ?? undefined,
       reviewReasons: reviews,
     };

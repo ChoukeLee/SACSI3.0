@@ -24,7 +24,11 @@ import {
   parseLeaseBrowseCategory,
   type LeaseBrowseCategory,
 } from "./lease-browse-model";
-import { apartmentRentReminderLabel, leaseTenantDisplayName } from "./lease-display-model";
+import {
+  apartmentRentPeriodReviewLabel,
+  apartmentRentReminderLabel,
+  leaseTenantDisplayName,
+} from "./lease-display-model";
 import type { LeaseRecordOverviewRow } from "./lease-room-overview-model";
 
 type RecordCategory = LeaseBrowseCategory;
@@ -128,7 +132,8 @@ export function buildApartmentCollectionRows(
     const sourceName = customer?.name;
     const tenant = leaseTenantDisplayName(unit, sourceName);
     const needsReview = record.conflict || record.reviewReasons.includes("active_record_has_end");
-    if (!attention && !needsReview) return [];
+    const rentPeriodReview = apartmentRentPeriodReviewLabel(record.reviewReasons, zh);
+    if (!attention && !needsReview && !rentPeriodReview) return [];
     const href = buildWorkbenchRecordHref({
       workspace: "leases",
       id: contract.id,
@@ -147,13 +152,14 @@ export function buildApartmentCollectionRows(
     const reason =
       status !== "needs_evidence"
         ? undefined
-        : record.reviewReasons.includes("historical_balance_requires_review")
-          ? zh
-            ? "历史账单待核对"
-            : "Anciennes créances à vérifier"
-          : zh
-            ? "租赁与账单资料待核"
-            : "Dossier et créances à vérifier";
+        : (rentPeriodReview ??
+          (record.reviewReasons.includes("historical_balance_requires_review")
+            ? zh
+              ? "历史账单待核对"
+              : "Anciennes créances à vérifier"
+            : zh
+              ? "租赁与账单资料待核"
+              : "Dossier et créances à vérifier"));
     return [
       {
         id: `apartment:${contract.id}`,
@@ -168,8 +174,12 @@ export function buildApartmentCollectionRows(
         ].filter((value): value is string => !!value),
         href,
         status,
-        statusLabel:
+        statusLabel: [
+          rentPeriodReview,
           apartmentRentReminderLabel(attention, zh) ?? timingLabel(status, bill?.days, zh),
+        ]
+          .filter(Boolean)
+          .join(" · "),
         reason,
         dueDate: coverageReminder ? attention.dueDate : (bill?.dueDate ?? null),
         ...(coverageReminder

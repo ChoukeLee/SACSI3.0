@@ -7,7 +7,12 @@ import { cn, floorSortValue, normalizeFloorLabel } from "@/lib/utils";
 import { formatPropertyMoney, propertyLeaseRentLabel } from "@/lib/property-money";
 import { nativeLease } from "@/lib/native-money";
 import { LeaseBrowseStatusFilter, LeaseLocationIndex } from "./lease-browse-content";
-import { apartmentRentReminderLabel, leaseTenantDisplayName } from "./lease-display-model";
+import {
+  APARTMENT_RENT_PERIOD_REVIEW,
+  apartmentRentPeriodReviewLabel,
+  apartmentRentReminderLabel,
+  leaseTenantDisplayName,
+} from "./lease-display-model";
 import {
   leaseRoomMatchesSearch,
   type LeaseRecordAttention,
@@ -34,7 +39,12 @@ function needsLeaseReview(row: Pick<LeaseRoomOverviewRow, "conflict" | "reviewRe
 }
 
 function roomFollowUp(row: LeaseRoomOverviewRow, includePeriodReview = false): RoomFollowUp | null {
-  if (needsLeaseReview(row) || row.attention?.kind === "coverage") return "review";
+  if (
+    needsLeaseReview(row) ||
+    row.reviewReasons.includes(APARTMENT_RENT_PERIOD_REVIEW) ||
+    row.attention?.kind === "coverage"
+  )
+    return "review";
   if (row.attention) return row.attention.kind;
   return includePeriodReview && row.reviewReasons.includes("registered_period_needs_review")
     ? "review"
@@ -275,7 +285,9 @@ function CompactRoomCard({
   const zh = locale === "zh";
   const tenant = tenantLabel(row, zh);
   const followUp = roomFollowUp(row, includePeriodReview);
-  const periodReview = row.reviewReasons.includes("registered_period_needs_review");
+  const rentPeriodReview = apartmentRentPeriodReviewLabel(row.reviewReasons, zh);
+  const periodReview =
+    !rentPeriodReview && row.reviewReasons.includes("registered_period_needs_review");
   const attention = needsLeaseReview(row)
     ? zh
       ? "租赁资料待核"
@@ -305,6 +317,7 @@ function CompactRoomCard({
         row.nextRentDue && `${nextRentLabel} ${row.nextRentDue}`,
         attention,
         extraReminder,
+        rentPeriodReview,
       ]
         .filter(Boolean)
         .join(" · ")}
@@ -328,11 +341,16 @@ function CompactRoomCard({
           </span>
         ) : null}
       </span>
-      {attention || extraReminder ? (
+      {attention || extraReminder || rentPeriodReview ? (
         <span className={styles.compactBadges}>
           {attention ? (
             <span className={styles.compactAttention} title={attention}>
               {attention}
+            </span>
+          ) : null}
+          {rentPeriodReview ? (
+            <span className={cn(styles.compactAttention, styles.reviewAttention)}>
+              {rentPeriodReview}
             </span>
           ) : null}
           {extraReminder ? (
@@ -473,7 +491,12 @@ export function LeaseRoomOverview({
           (row) =>
             !search.trim() || recordSearchText(row).includes(search.trim().toLocaleLowerCase()),
         )
-        .filter((row) => needsLeaseReview(row) || row.attention)
+        .filter(
+          (row) =>
+            needsLeaseReview(row) ||
+            row.attention ||
+            row.reviewReasons.includes(APARTMENT_RENT_PERIOD_REVIEW),
+        )
         .sort((a, b) => {
           const rank = (row: LeaseRecordOverviewRow) =>
             row.attention?.kind === "overdue"
@@ -778,6 +801,11 @@ export function LeaseRoomOverview({
                     }
                   >
                     <strong>{attentionLabel(row, zh)}</strong>
+                    {row.reviewReasons.includes(APARTMENT_RENT_PERIOD_REVIEW) ? (
+                      <small className={styles.amberText}>
+                        {apartmentRentPeriodReviewLabel(row.reviewReasons, zh)}
+                      </small>
+                    ) : null}
                     <small>
                       {row.attention?.kind === "coverage" || needsLeaseReview(row)
                         ? text("查看资料核对", "Vérifier le dossier")
@@ -946,8 +974,11 @@ export function LeaseRoomOverview({
                 const attention = attentionLabel(row, zh);
                 const reminder = apartmentRentReminderLabel(row.coverageReminder ?? null, zh);
                 const extraReminder = reminder !== attention ? reminder : null;
+                const rentPeriodReview = apartmentRentPeriodReviewLabel(row.reviewReasons, zh);
                 const periodReview =
-                  !attention && row.reviewReasons.includes("registered_period_needs_review");
+                  !attention &&
+                  !rentPeriodReview &&
+                  row.reviewReasons.includes("registered_period_needs_review");
                 return (
                   <button
                     type="button"
@@ -963,7 +994,7 @@ export function LeaseRoomOverview({
                       selectedUnitId === row.unit.id && styles.selectedRoom,
                     )}
                     disabled={disabled}
-                    aria-label={`${floor.building} ${row.unit.unit_no} · ${tenantLabel(row, zh)}${attention ? ` · ${attention}` : periodReview ? ` · ${text("租期待核", "Période à vérifier")}` : ""}`}
+                    aria-label={`${floor.building} ${row.unit.unit_no} · ${tenantLabel(row, zh)}${attention ? ` · ${attention}` : periodReview ? ` · ${text("租期待核", "Période à vérifier")}` : ""}${rentPeriodReview ? ` · ${rentPeriodReview}` : ""}`}
                     aria-pressed={selectedUnitId === row.unit.id}
                     onClick={() => onSelectUnit(row)}
                   >
@@ -998,6 +1029,11 @@ export function LeaseRoomOverview({
                       </span>
                     ) : null}
                     <span className={styles.roomFooter}>
+                      {rentPeriodReview ? (
+                        <span className={cn(styles.attention, styles.reviewAttention)}>
+                          {rentPeriodReview}
+                        </span>
+                      ) : null}
                       {extraReminder ? (
                         <span className={cn(styles.attention, styles.upcomingAttention)}>
                           {extraReminder}
@@ -1020,7 +1056,7 @@ export function LeaseRoomOverview({
                         <span className={cn(styles.attention, styles.reviewAttention)}>
                           {text("租期待核", "Période à vérifier")}
                         </span>
-                      ) : (
+                      ) : rentPeriodReview ? null : (
                         <span className={styles.openHint}>
                           {text("查看资料", "Voir le dossier")}
                         </span>

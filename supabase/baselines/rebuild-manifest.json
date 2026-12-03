@@ -349,6 +349,10 @@
     {
       "file": "20261202191457_sacsi_apartment_paid_coverage_due_dates.sql",
       "sha256": "0d4b6727d1847f223eb21156b0f9d659e582e2f335719a1477394c191b8e41e6"
+    },
+    {
+      "file": "20261203022354_sacsi_apartment_rent_period_continuity.sql",
+      "sha256": "17f79566e74fc0246ef167ad7f5a43c31c520db0a85ce2269c7edf0a48de2440"
     }
   ],
   "excluded": [

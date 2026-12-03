@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { act } from "react";
+import { APARTMENT_RENT_PERIOD_REVIEW } from "./lease-display-model";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { LeaseContractRow, ReceivableRow } from "@/types/database";
@@ -713,4 +714,34 @@ it("shows both date facts before the reminder window and keeps rent coverage dis
   expect(card().textContent).toContain("物业费逾期");
   expect(card().textContent).toContain("下期租金应缴 2026-12-10");
   expect(card().getAttribute("data-follow-up")).toBe("overdue");
+});
+
+it("shows a billing-period review alongside rent dates and places the room in the review filter", async () => {
+  const [source] = rows();
+  const value: LeaseRoomOverviewRow = {
+    ...source,
+    paidThrough: "2026-11-30",
+    nextRentDue: "2026-12-08",
+    coverageReminder: {
+      kind: "upcoming",
+      basis: "paid_through",
+      dueDate: "2026-11-30",
+      days: 12,
+      amount: null,
+      amountIsEstimated: false,
+    },
+    attention: null,
+    reviewReasons: [APARTMENT_RENT_PERIOD_REVIEW],
+  };
+  await render([value], vi.fn(), { embedded: { search: "", filter: "review" } });
+  const card = host.querySelector('[data-room-id][data-follow-up="review"]')!;
+  expect(card.textContent).toContain("账期待核");
+  expect(card.getAttribute("aria-label")).toContain("账期待核");
+  expect(card.textContent).toContain("已交至 2026-11-30");
+  expect(card.textContent).toContain("下期租金应缴 2026-12-08");
+  expect(card.textContent).toContain("12天后缴租到期");
+
+  await render([value]);
+  await act(async () => button("收款跟进").click());
+  expect(host.querySelector("[data-followup-record-id]")?.textContent).toContain("账期待核");
 });

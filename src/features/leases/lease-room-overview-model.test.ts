@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { APARTMENT_RENT_PERIOD_REVIEW } from "./lease-display-model";
 import {
   buildLeaseRecordOverview,
   buildLeaseRoomOverview,
@@ -455,4 +456,146 @@ it("shows a rent coverage reminder independently of the property-fee bill", () =
     });
     expect(view.attention?.rentReminder).toBeUndefined();
   }
+});
+
+it.each(["2026-11-30", "2026-12-02"])(
+  "flags the recorded rent seam at %s independently of an agreed due date",
+  (start) => {
+    const data = input();
+    data.today = "2026-11-18";
+    Object.assign(data.contracts[0], { paid_through_date: "2026-11-30", payment_day: 8 });
+    data.receivables = [
+      bill({
+        due_date: "2026-12-08",
+        service_period_start: start,
+        service_period_end: "2026-12-31",
+      }),
+    ];
+    const [room] = buildLeaseRoomOverview(data);
+    expect(room.reviewReasons).toContain(APARTMENT_RENT_PERIOD_REVIEW);
+    expect(room.coverageReminder).toMatchObject({ dueDate: "2026-11-30", days: 12 });
+    expect(room.nextRentDue).toBe("2026-12-08");
+    expect(buildLeaseRecordOverview(data)[0].reviewReasons).toContain(APARTMENT_RENT_PERIOD_REVIEW);
+  },
+);
+
+it("only flags established continuity conflicts or active original bill annotations", () => {
+  const data = input();
+  Object.assign(data.contracts[0], { paid_through_date: "2026-11-30", payment_day: 8 });
+  const next = bill({
+    due_date: "2026-12-08",
+    service_period_start: "2026-12-01",
+    service_period_end: "2026-12-31",
+    notes: "【历史账期核对】旧范围需对照原收据",
+  });
+  const room = () => buildLeaseRoomOverview(data)[0];
+  data.receivables = [next];
+  expect(room().nextRentDue).toBe("2026-12-08");
+  expect(room().reviewReasons).not.toContain(APARTMENT_RENT_PERIOD_REVIEW);
+
+  const subsequent = bill({
+    id: "subsequent",
+    due_date: "2027-01-08",
+    service_period_start: "2026-12-31",
+    service_period_end: "2027-01-30",
+  });
+  data.receivables = [next, subsequent];
+  expect(room().reviewReasons).toContain(APARTMENT_RENT_PERIOD_REVIEW);
+
+  const marker = "【账期待核】原账期待核";
+  const legacy = bill({ due_date: "2026-12-08", notes: marker });
+  data.receivables = [legacy];
+  expect(room().reviewReasons).toContain(APARTMENT_RENT_PERIOD_REVIEW);
+
+  data.receivables = [
+    { ...legacy, notes: null },
+    { ...next, id: "dated-after-legacy", service_period_start: "2026-12-02" },
+  ];
+  expect(room().reviewReasons).not.toContain(APARTMENT_RENT_PERIOD_REVIEW);
+  data.receivables[0].status = "paid";
+  data.receivables[0].paid_amount_xof = 100;
+  expect(room().reviewReasons).toContain(APARTMENT_RENT_PERIOD_REVIEW);
+  data.receivables[0].status = "pending";
+  data.receivables[0].paid_amount_xof = 0;
+  data.receivables[0].due_date = "2026-10-08";
+  expect(room().reviewReasons).toContain(APARTMENT_RENT_PERIOD_REVIEW);
+
+  data.receivables = [
+    { ...legacy, status: "cancelled" },
+    { ...next, status: "paid", paid_amount_xof: 100, notes: marker },
+    {
+      ...next,
+      id: "historical",
+      service_period_start: "2026-10-01",
+      service_period_end: "2026-10-30",
+    },
+    { ...legacy, id: "fee", category: "property_fee" },
+    { ...legacy, id: "excluded", management_status: "excluded" },
+  ];
+  expect(room().reviewReasons).not.toContain(APARTMENT_RENT_PERIOD_REVIEW);
+});
+
+it("shows an unresolved original bill on a lease waiting to start", () => {
+  const data = input();
+  Object.assign(data.contracts[0], {
+    commencement_state: "not_started",
+    start_date: "2026-12-01",
+    paid_through_date: "2026-11-30",
+  });
+  data.receivables = [bill({ due_date: "2026-12-08", notes: "【账期待核】留存原始记录" })];
+  const [unresolved] = buildLeaseRoomOverview(data);
+  expect(unresolved.occupancy).toBe("scheduled");
+  expect(unresolved.reviewReasons).toContain(APARTMENT_RENT_PERIOD_REVIEW);
+  expect(unresolved.coverageReminder).toBeUndefined();
+
+  data.receivables[0].service_period_start = "2026-12-01";
+  data.receivables[0].service_period_end = "2026-12-31";
+  expect(buildLeaseRoomOverview(data)[0].reviewReasons).not.toContain(APARTMENT_RENT_PERIOD_REVIEW);
+});
+
+it("compares a full contracted rent cycle with the next recorded period", () => {
+  const data = input();
+  Object.assign(data.contracts[0], {
+    paid_through_date: "2026-11-30",
+    expected_end_date: "2027-10-31",
+    payment_cycle: "quarterly",
+  });
+  const partialTerm = bill({
+    due_date: "2026-12-12",
+    service_period_start: "2026-12-01",
+    service_period_end: "2027-02-27",
+  });
+  data.receivables = [partialTerm];
+  const [mismatch] = buildLeaseRoomOverview(data);
+  expect(mismatch.reviewReasons).toContain(APARTMENT_RENT_PERIOD_REVIEW);
+  expect(mismatch.nextRentDue).toBe("2026-12-12");
+
+  data.contracts[0].expected_end_date = "2027-02-27";
+  expect(buildLeaseRoomOverview(data)[0].reviewReasons).not.toContain(APARTMENT_RENT_PERIOD_REVIEW);
+});
+
+it("uses an exact settled period to bridge to the next open rent bill", () => {
+  const data = input();
+  Object.assign(data.contracts[0], {
+    paid_through_date: "2026-11-30",
+    expected_end_date: "2027-10-31",
+  });
+  data.receivables = [
+    bill({
+      status: "paid",
+      paid_amount_xof: 100,
+      due_date: "2026-12-08",
+      service_period_start: "2026-12-01",
+      service_period_end: "2026-12-31",
+    }),
+    bill({
+      id: "next",
+      due_date: "2027-01-08",
+      service_period_start: "2027-01-01",
+      service_period_end: "2027-01-31",
+    }),
+  ];
+  const [room] = buildLeaseRoomOverview(data);
+  expect(room.reviewReasons).not.toContain(APARTMENT_RENT_PERIOD_REVIEW);
+  expect(room.nextRentDue).toBe("2027-01-08");
 });

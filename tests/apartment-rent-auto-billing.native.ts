@@ -321,6 +321,36 @@ it("preserves the confirmed end date, scope, and existing conflicting billing", 
   expect(await bills(legacy)).toEqual([expect.objectContaining({ id: undated, start: null })]);
 });
 
+it.each([
+  ["2026-11-30", "2026-12-30"],
+  ["2026-12-02", "2027-01-01"],
+  ["2027-01-01", "2027-01-31"],
+])("holds both scheduling paths when an existing period starts %s", async (start, finish) => {
+  const f = await seed({ end: "2027-02-28", day: 15, dayConfirmed: true });
+  const existing = await seedBill(f, "2027-01-15", start, finish, 650000);
+
+  expect(await schedule(f)).toBeNull();
+  const result = await db.query("select private.generate_lease_schedule($1) as created", [
+    f.contract,
+  ]);
+  expect(result.rows[0].created).toBe(0);
+  expect(await bills(f)).toEqual([expect.objectContaining({ id: existing, start, finish })]);
+});
+
+it("reuses an exact current period and fills the next cycle using the agreed due date", async () => {
+  const f = await seed({ end: "2027-01-31", day: 15, dayConfirmed: true });
+  const existing = await seedBill(f, "2026-12-15", "2026-12-01", "2026-12-31", 650000);
+
+  const result = await db.query("select private.generate_lease_schedule($1) as created", [
+    f.contract,
+  ]);
+  expect(result.rows[0].created).toBe(1);
+  expect(await bills(f)).toEqual([
+    expect.objectContaining({ id: existing, due: "2026-12-15", start: "2026-12-01" }),
+    expect.objectContaining({ due: "2027-01-15", start: "2027-01-01", finish: "2027-01-31" }),
+  ]);
+});
+
 it("retains prior opt-ins for marked non-apartment leases in SACSI7", async () => {
   const f = await seed({
     scope: "office",

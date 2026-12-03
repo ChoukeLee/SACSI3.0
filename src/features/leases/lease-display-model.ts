@@ -2,6 +2,13 @@ import { nativeLease } from "@/lib/native-money";
 import type { WorkspaceUnit } from "@/features/contracts/workspace-model";
 import type { LeaseContractRow, PaymentRow } from "@/types/database";
 
+export const APARTMENT_RENT_PERIOD_REVIEW = "rent_period_continuity_needs_review";
+
+export function apartmentRentPeriodReviewLabel(reviews: readonly string[], zh: boolean) {
+  if (!reviews.includes(APARTMENT_RENT_PERIOD_REVIEW)) return null;
+  return zh ? "账期待核" : "Période de loyer à vérifier";
+}
+
 /** Use the recorded coverage cutoff for every apartment rent reminder badge. */
 export function apartmentRentReminderLabel(
   attention: {
