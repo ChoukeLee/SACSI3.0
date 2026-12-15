@@ -1,5 +1,26 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 
+// pg_dump prints the original BETWEEN as a parenthesized pair of comparisons.
+// Replaying this DDL flattens the AND group. Match only these two renderings
+// of the one known constraint in its table, retaining every predicate verbatim.
+const tableHeader = "CREATE TABLE public.cimac_apartment_reservations (";
+const constraint = "    CONSTRAINT cimac_apartment_reservations_reserver_name_check CHECK ((";
+const bounds = "(length(btrim(reserver_name)) >= 1) AND (length(btrim(reserver_name)) <= 200)";
+const checks =
+  " AND (reserver_name = btrim(reserver_name)) AND (reserver_name !~ '[[:cntrl:]]'::text))),";
+export function normalizeDumpSchema(sql) {
+  const lines = sql
+    .split(/\r?\n/)
+    .filter((line) => line.trim() && !/^(--|\\(?:un)?restrict)/.test(line));
+  const start = lines.indexOf(tableHeader);
+  if (start >= 0) {
+    const end = lines.indexOf(");", start + 1);
+    const index = lines.indexOf(constraint + "(" + bounds + ")" + checks, start + 1);
+    if (index > start && index < end) lines[index] = constraint + bounds + checks;
+  }
+  return lines.join("\n");
+}
+
 export function digest(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
 }

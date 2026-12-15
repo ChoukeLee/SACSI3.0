@@ -5,7 +5,13 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { backupInput, docker } from "./lib/dr-local-runtime.mjs";
-import { digest, quoteIdentifier, tableDigests, unseal } from "./lib/dr-archive.mjs";
+import {
+  digest,
+  quoteIdentifier,
+  tableDigests,
+  unseal,
+  normalizeDumpSchema as normalize,
+} from "./lib/dr-archive.mjs";
 
 let phase = "archive",
   id;
@@ -17,11 +23,6 @@ const sql = (query) =>
     ["psql", "-X", "-U", "supabase_admin", "-d", "postgres", "-qAt", "-v", "ON_ERROR_STOP=1"],
     query,
   ).trim();
-const normalize = (sqlText) =>
-  sqlText
-    .split(/\r?\n/)
-    .filter((line) => line.trim() && !/^(--|\\(?:un)?restrict)/.test(line))
-    .join("\n");
 try {
   const { directory, manifest, key, dump } = backupInput(process.argv[2] ?? "");
   assert.deepEqual(manifest.schemas, schemas);

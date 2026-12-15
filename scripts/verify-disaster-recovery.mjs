@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { backupInput, docker, db, project, assertIsolated } from "./lib/dr-local-runtime.mjs";
-import { tableDigests, seal, unseal, digest } from "./lib/dr-archive.mjs";
+import {
+  tableDigests,
+  seal,
+  unseal,
+  digest,
+  normalizeDumpSchema as normalize,
+} from "./lib/dr-archive.mjs";
 let phase = "input";
 try {
   const { directory, key, manifest } = backupInput(process.argv[2] ?? "");
@@ -65,17 +71,6 @@ try {
     ...manifest.schemas.flatMap((s) => ["--schema", s]),
   ]);
   writeFileSync(join(directory, "restored-schema.sql.aes"), seal(Buffer.from(restored), key));
-  const normalize = (s) =>
-    s
-      .split(/\r?\n/)
-      .filter(
-        (l) =>
-          !l.startsWith("--") &&
-          !l.startsWith("\\restrict") &&
-          !l.startsWith("\\unrestrict") &&
-          l.trim(),
-      )
-      .join("\n");
   const exactSchemaMatch = normalize(expected) === normalize(restored);
   const checks = (
     await client.query(`select
