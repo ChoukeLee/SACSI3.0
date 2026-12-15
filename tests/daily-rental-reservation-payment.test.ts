@@ -8,7 +8,18 @@ const migration = readFileSync(
   resolve(root, "supabase/migrations/202608220001_allow_daily_booking_prepayments.sql"),
   "utf8",
 );
-const panel = readFileSync(resolve(root, "src/features/daily-rentals/booking-panel.tsx"), "utf8");
+const readBooking = (file: string) =>
+  readFileSync(resolve(root, "src/features/daily-rentals", file), "utf8");
+const drawer = readBooking("booking-panel.tsx");
+const panel = [
+  drawer,
+  readBooking("booking-detail-summary.tsx"),
+  readBooking("booking-panel-model.ts"),
+  readBooking("booking-in-house-actions.tsx"),
+  readBooking("booking-create-form.tsx"),
+  readBooking("booking-backfill-form.tsx"),
+  readBooking("booking-checkout-correction.tsx"),
+].join("\n");
 
 describe("daily rental reservation payments", () => {
   it("allows payments before check-in without weakening cancellation rules", () => {
@@ -57,7 +68,9 @@ describe("daily rental reservation payments", () => {
     expect(panel).toMatch(
       /right\.payment_date\s*\.\s*localeCompare\s*\(\s*left\.payment_date\s*\)/,
     );
-    expect(panel.indexOf("收款记录 ·")).toBeLessThan(panel.indexOf("更多业务操作"));
+    expect(drawer).toMatch(/<BookingDetailSummary[\s\S]+<BookingInHouseActions/);
+    expect(readBooking("booking-detail-summary.tsx")).toContain("收款记录 ·");
+    expect(readBooking("booking-in-house-actions.tsx")).toContain("更多业务操作");
   });
 
   it("loads payment reversal links so reversed receipts are not shown as valid", () => {

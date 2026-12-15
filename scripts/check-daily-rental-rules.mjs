@@ -49,6 +49,7 @@ const policy = read(join(features, "daily-rental-policy.ts"));
 const audit = read(join(features, "daily-rental-audit.ts"));
 const repair = read(join(features, "daily-rental-repair.ts"));
 const bookingPanel = read(join(features, "booking-panel.tsx"));
+const bookingCreate = read(join(features, "booking-create-form.tsx"));
 const atomicCreateMigration = read(join(root, "supabase", "migrations", "202607280001_atomic_daily_booking_create.sql"));
 const atomicFinanceMigration = read(join(root, "supabase", "migrations", "202607290001_atomic_daily_finance_operations.sql"));
 
@@ -68,8 +69,8 @@ check(atomicCreateMigration.includes("for update"), "atomic create RPC locks the
 check(atomicCreateMigration.includes("creation_request_id"), "atomic create RPC enforces request idempotency");
 check(atomicCreateMigration.includes("insert into public.receivables"), "atomic create RPC creates the receivable");
 check(atomicCreateMigration.includes("insert into public.audit_logs"), "atomic create RPC writes the audit log");
-check(!bookingPanel.includes("optimistic-booking-"), "new booking UI does not render an uncommitted booking");
-check(bookingPanel.includes("closeOnSuccess: true"), "new booking panel closes only after server success");
+check(!(bookingPanel + bookingCreate).includes("optimistic-booking-"), "new booking UI does not render an uncommitted booking");
+check(bookingPanel.includes("<BookingCreateForm") && bookingCreate.includes("closeOnSuccess: true"), "new booking panel closes only after server success");
 check(hasCall(createBackfillBody, "requireRole") && createBackfillBody.includes("admin"), "createBackfillBooking requires admin");
 check(createBackfillBody.includes("backfillMustBePastDate"), "createBackfillBooking blocks non-past check-in");
 check(!/from\(["']units["']\)\s*\.update/.test(createBackfillBody), "createBackfillBooking does not update units.status");

@@ -92,6 +92,8 @@ describe("core UI architecture", () => {
   it("keeps transfer fields and operations out of live sale views while preserving financial actions", () => {
     for (const path of [
       "src/features/sales/sale-list.tsx",
+      "src/features/sales/sale-create-form.tsx",
+      "src/features/sales/sale-action-forms.tsx",
       "src/features/sales/sale-workbench-inspector.tsx",
       "src/features/sales/sale-room-overview.tsx",
     ]) {

@@ -171,7 +171,7 @@ describe("native currency standalone direct connector", () => {
         currency,
         amount: "0.30",
       });
-      expect(VERSION).toBe("0.10.0");
+      expect(VERSION).toBe("0.10.1");
       expect(input.amount).toBe("0.3");
       expect(transport.mock.calls.map((call) => call[0])).toEqual([
         `${config.appUrl}/api/operator/v1/capabilities`,

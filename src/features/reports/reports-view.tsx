@@ -19,7 +19,13 @@ import {
   financialBusinessLabel,
   statusDisplayLabel,
 } from "@/lib/display-labels";
-import { reportHref, type ReportQuery, type ReportWorkspaceData } from "./report-read";
+import {
+  reportHref,
+  canCompareReport,
+  type ReportQuery,
+  type ReportWorkspaceData,
+} from "./report-read";
+import { CashComparisonView } from "@/features/finance/finance-cash-comparison-view";
 import { ReportInspector } from "./report-inspector";
 import styles from "./reports-view.module.css";
 
@@ -305,6 +311,13 @@ export function ReportsView({ data, locale }: { data: ReportWorkspaceData; local
           ) : null}
         </div>
 
+        {!cimac && canCompareReport(query, data.workArea) ? (
+          <CashComparisonView
+            locale={locale}
+            comparison={data.comparison}
+            href={`${href({})}${data.comparison === undefined ? "&compare=ledger" : ""}`}
+          />
+        ) : null}
         {ledger && data.trend.length ? <MonthTrend data={data} locale={locale} /> : null}
 
         <section

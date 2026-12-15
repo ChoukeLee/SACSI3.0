@@ -69,8 +69,13 @@ function list(value, maximum = 30) {
         return invalid();
     return value;
 }
+/** Restricted finance workflow only. Mirrored into the shipped connector and
+ * checked against private.cimac_shop_excluded_v1 in native regression. */
+export const cimacFinanceBlockedShops = Object.freeze(["231"]);
 function unitNo(value) {
-    if (typeof value !== "string" || !/^\d{3,4}$/.test(value) || value === "231")
+    if (typeof value !== "string" ||
+        !/^\d{3,4}$/.test(value) ||
+        cimacFinanceBlockedShops.includes(value))
         return invalid();
     return value;
 }
@@ -370,7 +375,7 @@ function shop(unit) {
         unit.asset_subtype === "commercial_shop" &&
         typeof unit.unit_no === "string" &&
         /^\d{3,4}$/.test(unit.unit_no) &&
-        unit.unit_no !== "231" &&
+        !cimacFinanceBlockedShops.includes(unit.unit_no) &&
         cimacFinanceUuid(unit.building_id) &&
         unit.status === "reserved");
 }

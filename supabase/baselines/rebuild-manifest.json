@@ -339,6 +339,10 @@
       "sha256": "df646706b24550bb0f9a79a6a790f3649fdcb8be8a6b9ea56603dc25f2c57733"
     },
     {
+      "file": "20261130220635_cimac_apartment_paid_assignments.sql",
+      "sha256": "0f59791d114c4350cd152cc28cadddb5dc7df58c75e4a5c855c78b74217f02ab"
+    },
+    {
       "file": "20261202185309_sacsi_apartment_auto_billing.sql",
       "sha256": "43a6130d415e1083854baaeb7dd9ce9b370319ec482c45f8e7bc9983477ea55b"
     },
@@ -353,6 +357,14 @@
     {
       "file": "20261203022354_sacsi_apartment_rent_period_continuity.sql",
       "sha256": "17f79566e74fc0246ef167ad7f5a43c31c520db0a85ce2269c7edf0a48de2440"
+    },
+    {
+      "file": "20261215083000_customer_profile_audit_transaction.sql",
+      "sha256": "299921bacc6f116b963f7a9996900ac4ab38f64494e5f516edd128e958d2ed87"
+    },
+    {
+      "file": "20261215084500_cimac_shop_scope_policy.sql",
+      "sha256": "3acffa069e3627fcd35ba108b6fdbe525b9d52aab1188f6265823830adb5d4d8"
     }
   ],
   "excluded": [

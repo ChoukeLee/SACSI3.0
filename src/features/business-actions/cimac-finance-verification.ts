@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import {
+  cimacFinanceBlockedShops,
   cimacFinanceDate,
   cimacFinanceObject,
   cimacFinanceUuid,
@@ -87,7 +88,7 @@ function shop(unit: Row) {
     unit.asset_subtype === "commercial_shop" &&
     typeof unit.unit_no === "string" &&
     /^\d{3,4}$/.test(unit.unit_no) &&
-    unit.unit_no !== "231" &&
+    !cimacFinanceBlockedShops.includes(unit.unit_no) &&
     cimacFinanceUuid(unit.building_id) &&
     unit.status === "reserved"
   );

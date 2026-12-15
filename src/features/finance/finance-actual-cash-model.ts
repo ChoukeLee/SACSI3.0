@@ -2,6 +2,7 @@ import type { PaymentRow } from "@/types/database";
 import type { FinanceReadResult } from "./finance-read";
 import type { OperatingAssetDirectoryData } from "@/features/asset-operations/operating-asset-directory-model";
 import { isNonCashLedgerCategory } from "@/lib/display-labels";
+import { historicalXofAmount } from "@/lib/financial-amount";
 
 export type ActualCashKind = "income" | "expense" | "deposit_in" | "deposit_out" | "mixed";
 export interface FinanceActualCashRow {
@@ -44,9 +45,24 @@ export interface ActualCashAssetLink {
   ledger_entry_id: string | null;
 }
 type Ledger = FinanceReadResult["rows"][number];
+export interface ActualCashEvidence {
+  projectId: string;
+  dateFrom: string;
+  dateTo: string;
+  ledger: Ledger[];
+  payments: PaymentRow[];
+  operations?: OperatingAssetDirectoryData | null;
+  operationLinks?: ActualCashAssetLink[];
+  reversedPaymentIds?: string[];
+  ambiguousPaymentIds?: string[];
+}
 const valid = (value: number) =>
   Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER / 100;
 const round = (value: number) => Math.round(value * 100) / 100;
+function minorUnits(value: number) {
+  const cents = Math.round(value * 100);
+  return Number.isSafeInteger(cents) && cents / 100 === value ? cents : null;
+}
 const inPeriod = (date: string, from: string, to: string) => date >= from && date <= to;
 const receiptSources = new Set([
   "manual",
@@ -86,16 +102,7 @@ export function buildFinanceActualCash({
   operations,
   operationLinks = [],
   reversedPaymentIds = [],
-}: {
-  projectId: string;
-  dateFrom: string;
-  dateTo: string;
-  ledger: Ledger[];
-  payments: PaymentRow[];
-  operations?: OperatingAssetDirectoryData | null;
-  operationLinks?: ActualCashAssetLink[];
-  reversedPaymentIds?: string[];
-}): FinanceActualCashSnapshot {
+}: ActualCashEvidence): FinanceActualCashSnapshot {
   const result: FinanceActualCashSnapshot = {
     projectId,
     dateFrom,
@@ -134,6 +141,7 @@ export function buildFinanceActualCash({
     rowsByPayment.set(row.payment_id, linked);
   }
   const seenPayments = new Set<string>();
+  const inconsistentSplits = new Set<string>();
   const paymentMap = new Map(payments.map((payment) => [payment.id, payment]));
   const reversed = new Set([
     ...reversedPaymentIds,
@@ -181,41 +189,36 @@ export function buildFinanceActualCash({
       result.unverifiedLedgerCount += linked.length;
       continue;
     }
+    const native = payment.currency !== "XOF" && payment.native_settlement === true;
     const booked =
-      payment.currency === "XOF"
-        ? amount
-        : payment.native_settlement || !valid(rate) || rate <= 0
-          ? null
-          : round(amount * rate);
+      payment.currency === "XOF" ? amount : native ? null : historicalXofAmount(amount, rate);
+    const expected = native ? minorUnits(amount) : booked === null ? null : minorUnits(booked);
     const totals = { income: 0, expense: 0, liability_in: 0, liability_out: 0 };
-    let validPieces = true;
+    let allocated = 0;
     for (const row of linked) {
       const direction = String(row.direction) as keyof typeof totals;
-      const value = Number(row.amount_xof);
-      if (!(direction in totals) || !valid(value) || value < 0) {
-        validPieces = false;
+      // A converted payment may carry historical amount_cny metadata. Only
+      // amount_native denotes a separate, unconverted ledger denomination.
+      const inCurrency = native
+        ? row.currency === payment.currency && row.amount_xof === 0
+        : (row.currency ?? "XOF") === "XOF" && row.amount_native == null;
+      const value = native ? row.amount_native : row.amount_xof;
+      const piece = typeof value === "number" ? minorUnits(value) : null;
+      if (
+        !Object.hasOwn(totals, direction) ||
+        !inCurrency ||
+        piece === null ||
+        piece < 0 ||
+        (native && piece === 0)
+      ) {
+        inconsistentSplits.add(payment.id);
         break;
       }
-      totals[direction] = round(totals[direction] + value);
+      allocated += piece;
+      if (!native) totals[direction] += piece;
     }
-    const totalBooked = round(Object.values(totals).reduce((sum, value) => sum + value, 0));
-    const nativeProof =
-      booked !== null ||
-      (linked.every(
-        (row) =>
-          row.currency === payment.currency &&
-          row.amount_native !== null &&
-          valid(Number(row.amount_native)) &&
-          Number(row.amount_native) > 0,
-      ) &&
-        Math.abs(linked.reduce((sum, row) => sum + Number(row.amount_native), 0) - amount) <= 0.01);
-    if (
-      !validPieces ||
-      !nativeProof ||
-      !valid(totalBooked) ||
-      (booked !== null && (!valid(booked) || Math.abs(totalBooked - booked) > 0.01)) ||
-      (booked === null && totalBooked !== 0)
-    ) {
+    if (inconsistentSplits.has(payment.id) || expected === null || allocated !== expected) {
+      inconsistentSplits.add(payment.id);
       result.unverifiedLedgerCount += linked.length;
       continue;
     }
@@ -271,10 +274,10 @@ export function buildFinanceActualCash({
       result.unknownBookedCount++;
       continue;
     }
-    result.incomeXof = round(result.incomeXof + totals.income);
-    result.expenseXof = round(result.expenseXof + totals.expense);
-    result.depositInXof = round(result.depositInXof + totals.liability_in);
-    result.depositOutXof = round(result.depositOutXof + totals.liability_out);
+    result.incomeXof = round(result.incomeXof + totals.income / 100);
+    result.expenseXof = round(result.expenseXof + totals.expense / 100);
+    result.depositInXof = round(result.depositInXof + totals.liability_in / 100);
+    result.depositOutXof = round(result.depositOutXof + totals.liability_out / 100);
     result.rentIncomeXof = round(
       result.rentIncomeXof +
         linked.reduce(
@@ -321,6 +324,7 @@ export function buildFinanceActualCash({
         const payment = paymentMap.get(link.payment_id);
         if (
           !payment ||
+          inconsistentSplits.has(payment.id) ||
           reversed.has(payment.id) ||
           payment.reversal_of_payment_id ||
           payment.request_kind?.includes("reversal") ||

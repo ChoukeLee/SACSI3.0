@@ -1,15 +1,11 @@
 "use client";
 
-import { formatPropertyXof } from "@/lib/property-money";
-
 import { useEffect, useState, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import type { Locale } from "@/lib/i18n";
 import { dictionaries } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { DateInput } from "@/components/ui/date-input";
 import { OperationalPage, RightDrawer } from "@/components/ui/operational";
 import type {
   SaleContractRow,
@@ -26,7 +22,6 @@ import {
   addFlexibleInstallment,
   terminateSaleContract,
 } from "./actions";
-import { buildSaleContractNumber } from "@/lib/contract-number";
 import { printSaleContract } from "@/features/print";
 import { buildContractReceivableSummaries } from "@/features/contracts/contract-list-model";
 import { resolveContractProjectLink } from "@/features/contracts/project-link";
@@ -42,6 +37,9 @@ import { buildSaleRecordOverview, buildSaleRoomOverview } from "./sale-room-over
 import { SALE_UUID, saleWorkbenchHref } from "./sale-workbench-model";
 import styles from "./sale-workbench.module.css";
 import { SaleWorkbenchScope, SaleNoSaleWorkspace } from "./sale-workbench-chrome";
+import { SaleCreateForm } from "./sale-create-form";
+import { SalePaymentForm, SaleInstallmentForm, SaleTerminationForm } from "./sale-action-forms";
+import type { SaleCreateInput, SalePaymentInput } from "./sale-form-model";
 
 interface SaleListProps {
   workspace?: WorkspaceData;
@@ -100,7 +98,6 @@ export function SaleList({
   const receivables = workspace.data?.receivables ?? initialReceivables;
   const schedules = workspace.data?.schedules ?? initialSchedules;
   const t = dictionaries[locale].sales;
-  const formatXof = (amount: number) => formatPropertyXof(amount, locale);
   const [statusFilter, setStatusFilter] = useState(initialWorkspace?.query.status ?? "current");
   const [search, setSearch] = useState(initialWorkspace?.query.search ?? "");
   const [previewSelection, setPreviewSelection] = useState<{ id: string; scope: string } | null>(
@@ -127,25 +124,8 @@ export function SaleList({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [writeConfirmed, setWriteConfirmed] = useState(false);
-  const [fUnitId, setFUnitId] = useState("");
-  const [fCustomerId, setFCustomerId] = useState("");
-  const [fSignedDate, setFSignedDate] = useState(new Date().toISOString().slice(0, 10));
-  const [fTotalAmount, setFTotalAmount] = useState(0);
-  const [fPlanType, setFPlanType] = useState("lump_sum");
-  const [fNumInstallments, setFNumInstallments] = useState(3);
-  const [fAgency, setFAgency] = useState("");
-  const [fAgent, setFAgent] = useState("");
-  const [fCommission, setFCommission] = useState(0);
-  const [fCommissionPaid, setFCommissionPaid] = useState(false);
-  const [payScheduleId, setPayScheduleId] = useState("");
-  const [payAmount, setPayAmount] = useState(0);
-  const [payDate, setPayDate] = useState(new Date().toISOString().slice(0, 10));
-  const [payReceiptNo, setPayReceiptNo] = useState("");
+  const [initialScheduleId, setInitialScheduleId] = useState("");
   const createRequestIdRef = useRef<string | null>(null);
-  const [flexDueDate, setFlexDueDate] = useState("");
-  const [flexAmount, setFlexAmount] = useState(0);
-  const [termReason, setTermReason] = useState("");
-  const [showFlexForm, setShowFlexForm] = useState(false);
   const requestedProjectId = resolveContractProjectLink(buildings, initialProject);
   const scopeBuildingIds = useMemo(
     () =>
@@ -291,7 +271,6 @@ export function SaleList({
     if (!requestedProjectId || initialWorkspace) return;
     setPanel(null);
     setSelectedId(null);
-    setFUnitId("");
   }, [requestedProjectId, initialWorkspace]);
   useEffect(() => {
     if (workspace.enabled)
@@ -406,13 +385,6 @@ export function SaleList({
       ]),
     [receivables, workspace.data?.summaries],
   );
-  const selectedNewUnit = useMemo(() => unitMap.get(fUnitId), [fUnitId, unitMap]);
-  const generatedSaleContractNo = useMemo(() => {
-    if (!selectedNewUnit || !fSignedDate) return "";
-    const building = buildings.find((item) => item.id === selectedNewUnit.building_id);
-    return buildSaleContractNumber(building?.code ?? "SACSI", selectedNewUnit.unit_no, fSignedDate);
-  }, [buildings, fSignedDate, selectedNewUnit]);
-
   const selected =
     selectedId &&
     (!workspace.enabled ||
@@ -433,19 +405,6 @@ export function SaleList({
             .sort((a, b) => a.installment_no - b.installment_no)
         : [],
     [schedules, selectedId],
-  );
-  const contractReceivables = useMemo(
-    () =>
-      selectedId
-        ? receivables.filter(
-            (r) =>
-              r.source_type === "sale_contract" &&
-              r.source_id === selectedId &&
-              r.status !== "cancelled" &&
-              (r.management_status ?? "managed") === "managed",
-          )
-        : [],
-    [receivables, selectedId],
   );
   const openNew = async () => {
     if (workspace.enabled) {
@@ -473,11 +432,7 @@ export function SaleList({
     const identity = `${currentScope}/${id}`;
     setPanel(null);
     setSelectedId(null);
-    setPayScheduleId("");
-    setPayAmount(0);
-    setPayReceiptNo("");
-    setShowFlexForm(false);
-    setTermReason("");
+    setInitialScheduleId("");
     setError("");
     let fresh: SaleContractRow | undefined;
     let freshSchedules = schedules.filter((row) => row.sale_contract_id === id);
@@ -511,11 +466,7 @@ export function SaleList({
     }
     setSelectedId(id);
     if (action === "payment") {
-      setPayScheduleId(freshSchedules.find((row) => row.status !== "paid")?.id ?? "");
-    } else if (action === "installment") {
-      setShowFlexForm(true);
-      setFlexDueDate("");
-      setFlexAmount(0);
+      setInitialScheduleId(freshSchedules.find((row) => row.status !== "paid")?.id ?? "");
     }
     setPanel(action);
   };
@@ -573,9 +524,9 @@ export function SaleList({
         ),
     );
 
-  const handleCreate = async () => {
-    if (workspace.unavailable) return;
-    if (!fUnitId || !fCustomerId || !fSignedDate || fTotalAmount <= 0) {
+  const handleCreate = async (draft: SaleCreateInput) => {
+    if (!canCreate || workspace.unavailable || saving) return;
+    if (!draft.unitId || !draft.customerId || !draft.signedDate || draft.totalAmountXof <= 0) {
       setError(locale === "zh" ? "请填写必填字段" : "Champs obligatoires");
       return;
     }
@@ -583,20 +534,7 @@ export function SaleList({
     createRequestIdRef.current = requestId;
     setSaving(true);
     setError("");
-    const r = await createSaleContract({
-      unitId: fUnitId,
-      customerId: fCustomerId,
-      contractNo: generatedSaleContractNo,
-      signedDate: fSignedDate,
-      totalAmountXof: fTotalAmount,
-      paymentPlanType: fPlanType,
-      numInstallments: fPlanType === "fixed_installment" ? fNumInstallments : undefined,
-      agencyCompany: fAgency || undefined,
-      agentName: fAgent || undefined,
-      agencyCommissionXof: fCommission,
-      agencyCommissionPaid: fCommissionPaid,
-      requestId,
-    });
+    const r = await createSaleContract({ ...draft, requestId });
     setSaving(false);
     if (r.success) {
       setWriteConfirmed(true);
@@ -608,29 +546,18 @@ export function SaleList({
       setError(r.error ?? "Failed");
     }
   };
-  const handlePay = async () => {
+  const handlePay = async (draft: SalePaymentInput) => {
     if (!canRecordFinance || !selected || selected.status !== "active") return;
-    if (!selectedId || !payScheduleId || payAmount <= 0) {
+    if (!selectedId || !draft.scheduleId || draft.amount <= 0) {
       setError(locale === "zh" ? "请选择分期并输入金额" : "Champs obligatoires");
       return;
     }
-    const payload = {
-      contractId: selectedId,
-      scheduleId: payScheduleId,
-      amount: payAmount,
-      paymentDate: payDate,
-      receiptNo: payReceiptNo || undefined,
-    };
+    const payload = { contractId: selectedId, ...draft };
     await runOperation(
       "sale_payment",
       payload,
       (requestId) => recordSalePaymentAtomic({ ...payload, requestId }),
-      () => {
-        setPayScheduleId("");
-        setPayAmount(0);
-        setPayReceiptNo("");
-        setPanel(null);
-      },
+      () => setPanel(null),
     );
   };
   const financeBusy = useRef(false);
@@ -661,7 +588,7 @@ export function SaleList({
       setSaving(false);
     }
   };
-  const handleAddFlex = async () => {
+  const handleAddFlex = async (flexDueDate: string, flexAmount: number) => {
     if (!canManage || !selected || selected.status !== "active" || !flexDueDate || flexAmount <= 0)
       return;
     const payload = {
@@ -675,15 +602,10 @@ export function SaleList({
       "sale_installment",
       payload,
       (requestId) => addFlexibleInstallment({ ...payload, requestId }),
-      () => {
-        setShowFlexForm(false);
-        setFlexDueDate("");
-        setFlexAmount(0);
-        setPanel(null);
-      },
+      () => setPanel(null),
     );
   };
-  const handleTerminateSale = async () => {
+  const handleTerminateSale = async (termReason: string) => {
     if (!canTerminate || !selected || selected.status !== "active") return;
     const payload = {
       contractId: selected.id,
@@ -698,22 +620,17 @@ export function SaleList({
       () => setPanel(null),
     );
   };
-
-  const inputClass =
-    "w-full rounded-md border bg-card px-3 py-2 text-sm shadow-sm transition-colors hover:border-border-strong outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring/60";
-  const labelClass = "block text-xs font-semibold text-muted-foreground mb-1";
-  const sellableUnits = useMemo(
-    () =>
-      units.filter(
-        (u) =>
-          scopeBuildingIds.has(u.building_id) &&
-          (!activeBuildingId || u.building_id === activeBuildingId) &&
-          (u.kind === "apartment" || u.kind === "parking") &&
-          (u.status === "available" || u.status === "sold"),
-      ),
-    [units, scopeBuildingIds, activeBuildingId],
-  );
-
+  const formProps = {
+    locale,
+    error,
+    saving,
+    onCancel: () => {
+      if (!saving) {
+        setPanel(null);
+        setError("");
+      }
+    },
+  };
   const scopeToolbar = (
     <SaleWorkbenchScope
       locale={locale}
@@ -922,149 +839,26 @@ export function SaleList({
       </>
 
       {!workspace.unavailable && canCreate && panel === "new" && (
-        <SalePanelShell onClose={() => setPanel(null)} title={t.form.newContract}>
-          <div className="space-y-4">
-            <div>
-              <label className={labelClass}>
-                {locale === "zh" ? "合同编号（自动生成）" : "N° de contrat (automatique)"}
-              </label>
-              <input
-                type="text"
-                value={generatedSaleContractNo}
-                readOnly
-                placeholder={locale === "zh" ? "选择房源后生成" : "Choisissez le logement"}
-                className={cn(inputClass, "bg-muted/50 text-muted-foreground")}
-              />
-            </div>
-            <div>
-              <label className={labelClass}>{t.form.unit} *</label>
-              <select
-                value={fUnitId}
-                onChange={(e) => setFUnitId(e.target.value)}
-                className={inputClass}
-              >
-                <option value="">{t.form.noUnit}</option>
-                {sellableUnits.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.unit_no} ({u.floor_label})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className={labelClass}>{t.form.customer} *</label>
-              <select
-                value={fCustomerId}
-                onChange={(e) => setFCustomerId(e.target.value)}
-                className={inputClass}
-              >
-                <option value="">{t.form.noCustomer}</option>
-                {customers
-                  .filter((cc) => !cc.is_blacklisted)
-                  .map((cc) => (
-                    <option key={cc.id} value={cc.id}>
-                      {cc.name}
-                    </option>
-                  ))}
-              </select>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className={labelClass}>{t.form.signedDate}</label>
-                <DateInput
-                  value={fSignedDate}
-                  onChangeValue={setFSignedDate}
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label className={labelClass}>{t.form.totalAmount} *</label>
-                <input
-                  type="number"
-                  value={fTotalAmount}
-                  onChange={(e) => setFTotalAmount(Number(e.target.value))}
-                  className={inputClass}
-                />
-              </div>
-            </div>
-            <div>
-              <label className={labelClass}>{locale === "zh" ? "付款计划" : "Plan"}</label>
-              <select
-                value={fPlanType}
-                onChange={(e) => setFPlanType(e.target.value)}
-                className={inputClass}
-              >
-                <option value="lump_sum">{t.paymentPlan.lump_sum}</option>
-                <option value="fixed_installment">{t.paymentPlan.fixed_installment}</option>
-                <option value="flexible_installment">{t.paymentPlan.flexible_installment}</option>
-              </select>
-            </div>
-            {fPlanType === "fixed_installment" && (
-              <div>
-                <label className={labelClass}>{locale === "zh" ? "分期数" : "Nb echeances"}</label>
-                <input
-                  type="number"
-                  min={2}
-                  max={24}
-                  value={fNumInstallments}
-                  onChange={(e) => setFNumInstallments(Number(e.target.value))}
-                  className={inputClass}
-                />
-              </div>
-            )}
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className={labelClass}>{locale === "zh" ? "中介公司" : "Agence"}</label>
-                <input
-                  type="text"
-                  value={fAgency}
-                  onChange={(e) => setFAgency(e.target.value)}
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label className={labelClass}>{locale === "zh" ? "中介" : "Agent"}</label>
-                <input
-                  type="text"
-                  value={fAgent}
-                  onChange={(e) => setFAgent(e.target.value)}
-                  className={inputClass}
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className={labelClass}>{locale === "zh" ? "佣金" : "Commission"}</label>
-                <input
-                  type="number"
-                  value={fCommission}
-                  onChange={(e) => setFCommission(Number(e.target.value))}
-                  className={inputClass}
-                />
-              </div>
-              <label className="flex items-center gap-2 text-sm pt-6">
-                <input
-                  type="checkbox"
-                  checked={fCommissionPaid}
-                  onChange={(e) => setFCommissionPaid(e.target.checked)}
-                />
-                {locale === "zh" ? "佣金已付" : "Com. payee"}
-              </label>
-            </div>
-            {error && <p className="text-sm text-red-600">{error}</p>}
-            <Button className="w-full" onClick={handleCreate} disabled={saving}>
-              {saving ? "..." : t.form.newContract}
-            </Button>
-          </div>
-        </SalePanelShell>
+        <RightDrawer open onClose={formProps.onCancel} title={t.form.newContract}>
+          <SaleCreateForm
+            units={units}
+            customers={customers}
+            buildings={buildings}
+            scopeBuildingIds={scopeBuildingIds}
+            activeBuildingId={activeBuildingId}
+            locale={locale}
+            error={error}
+            saving={saving}
+            onSubmit={handleCreate}
+          />
+        </RightDrawer>
       )}
 
       {/* The inspector is the only contract detail. Drawers contain one action only. */}
       {selected && ["payment", "installment", "terminate"].includes(panel ?? "") && (
-        <SalePanelShell
-          onClose={() => {
-            if (!saving) setPanel(null);
-          }}
+        <RightDrawer
+          open
+          onClose={formProps.onCancel}
           title={
             panel === "payment"
               ? locale === "zh"
@@ -1084,233 +878,29 @@ export function SaleList({
               {selected.contract_no} · {selectedBuilding?.display_name ?? "—"} ·{" "}
               {selectedUnit?.unit_no ?? "—"} · {selectedCustomer?.name ?? "—"}
             </p>
-            {/* Pay form */}
             {canRecordFinance && panel === "payment" && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label htmlFor="sale-action-schedule" className="text-xs text-muted-foreground">
-                      {locale === "zh" ? "选择分期" : "Echeance"}
-                    </label>
-                    <select
-                      id="sale-action-schedule"
-                      disabled={saving}
-                      value={payScheduleId}
-                      onChange={(e) => {
-                        setPayScheduleId(e.target.value);
-                        if (!e.target.value) {
-                          setPayAmount(0);
-                          return;
-                        }
-                        const s = contractSchedules.find((i) => i.id === e.target.value);
-                        if (s) {
-                          const matchingRec = contractReceivables.find(
-                            (r) =>
-                              r.due_date === s.due_date &&
-                              Math.abs(Number(r.amount_xof) - Number(s.amount_xof)) < 1,
-                          );
-                          const unpaid = matchingRec
-                            ? Number(matchingRec.amount_xof) - Number(matchingRec.paid_amount_xof)
-                            : Number(s.amount_xof);
-                          setPayAmount(unpaid);
-                        }
-                      }}
-                      className={inputClass}
-                    >
-                      <option value="">-</option>
-                      {contractSchedules
-                        .filter((s) => s.status !== "paid")
-                        .map((s) => (
-                          <option key={s.id} value={s.id}>
-                            #{s.installment_no} {s.due_date} {formatXof(Number(s.amount_xof))}
-                          </option>
-                        ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="sale-action-payment-date"
-                      className="text-xs text-muted-foreground"
-                    >
-                      {locale === "zh" ? "收款日期" : "Date"}
-                    </label>
-                    <DateInput
-                      id="sale-action-payment-date"
-                      disabled={saving}
-                      value={payDate}
-                      onChangeValue={setPayDate}
-                      className={inputClass}
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="sale-action-amount" className="text-xs text-muted-foreground">
-                      {locale === "zh" ? "金额" : "Montant"}
-                    </label>
-                    <input
-                      id="sale-action-amount"
-                      disabled={saving}
-                      type="number"
-                      value={payAmount}
-                      onChange={(e) => setPayAmount(Number(e.target.value))}
-                      className={inputClass}
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="sale-action-receipt" className="text-xs text-muted-foreground">
-                      {locale === "zh" ? "收据号" : "Recu"}
-                    </label>
-                    <input
-                      id="sale-action-receipt"
-                      disabled={saving}
-                      type="text"
-                      value={payReceiptNo}
-                      onChange={(e) => setPayReceiptNo(e.target.value)}
-                      className={inputClass}
-                    />
-                  </div>
-                </div>
-                {error && <p className="text-xs text-red-600">{error}</p>}
-                <div className="flex gap-2">
-                  {!contractSchedules.some((schedule) => schedule.status !== "paid") ? (
-                    <p className="text-xs text-muted-foreground">
-                      {locale === "zh"
-                        ? "暂无可选分期，请先核对付款计划。"
-                        : "Aucune échéance disponible. Vérifiez le plan de paiement."}
-                    </p>
-                  ) : null}
-                  <Button
-                    size="sm"
-                    onClick={handlePay}
-                    disabled={saving || !payScheduleId || payAmount <= 0}
-                  >
-                    {saving ? "..." : locale === "zh" ? "确认收款" : "Encaisser"}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={saving}
-                    onClick={() => {
-                      setPayScheduleId("");
-                      setPanel(null);
-                      setError("");
-                    }}
-                  >
-                    {locale === "zh" ? "取消" : "Annuler"}
-                  </Button>
-                </div>
-              </div>
+              <SalePaymentForm
+                key={selected.id}
+                {...formProps}
+                contractSchedules={contractSchedules}
+                receivables={receivables}
+                initialScheduleId={initialScheduleId}
+                onSubmit={handlePay}
+              />
             )}
-
-            {/* Flex installment form */}
-            {canManage && panel === "installment" && showFlexForm && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label htmlFor="sale-action-due-date" className="text-xs text-muted-foreground">
-                      {locale === "zh" ? "到期日" : "Echeance"}
-                    </label>
-                    <DateInput
-                      id="sale-action-due-date"
-                      disabled={saving}
-                      value={flexDueDate}
-                      onChangeValue={setFlexDueDate}
-                      className={inputClass}
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="sale-action-amount" className="text-xs text-muted-foreground">
-                      {locale === "zh" ? "金额" : "Montant"}
-                    </label>
-                    <input
-                      id="sale-action-amount"
-                      disabled={saving}
-                      type="number"
-                      value={flexAmount}
-                      onChange={(e) => setFlexAmount(Number(e.target.value))}
-                      className={inputClass}
-                    />
-                  </div>
-                </div>
-                {error && <p className="text-xs text-red-600">{error}</p>}
-                <div className="flex gap-2">
-                  <Button
-                    size="sm"
-                    onClick={handleAddFlex}
-                    disabled={saving || !flexDueDate || flexAmount <= 0}
-                  >
-                    {saving ? "..." : locale === "zh" ? "新增" : "Ajouter"}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={saving}
-                    onClick={() => {
-                      setShowFlexForm(false);
-                      setPanel(null);
-                      setFlexDueDate("");
-                      setFlexAmount(0);
-                      setError("");
-                    }}
-                  >
-                    {locale === "zh" ? "取消" : "Annuler"}
-                  </Button>
-                </div>
-              </div>
+            {canManage && panel === "installment" && (
+              <SaleInstallmentForm key={selected.id} {...formProps} onSubmit={handleAddFlex} />
             )}
-
             {canTerminate && panel === "terminate" && selected.status === "active" && (
-              <div className="space-y-4">
-                <p className="text-sm text-muted-foreground">
-                  {locale === "zh"
-                    ? "终止后保留历史合同与财务记录，不代表已退款或欠款已清。请核对后确认。"
-                    : "Les contrats et écritures restent conservés. La résiliation ne confirme ni un remboursement ni le règlement des dettes."}
-                </p>
-                <label className="block space-y-2 text-sm">
-                  <span>{locale === "zh" ? "终止原因" : "Motif"}</span>
-                  <textarea
-                    disabled={saving}
-                    className={inputClass}
-                    value={termReason}
-                    onChange={(event) => setTermReason(event.target.value)}
-                    rows={3}
-                  />
-                </label>
-                {error ? (
-                  <p role="alert" className="text-sm text-destructive">
-                    {error}
-                  </p>
-                ) : null}
-                <div className="flex gap-2">
-                  <Button variant="destructive" disabled={saving} onClick={handleTerminateSale}>
-                    {saving ? "…" : locale === "zh" ? "确认终止" : "Confirmer la résiliation"}
-                  </Button>
-                  <Button variant="outline" disabled={saving} onClick={() => setPanel(null)}>
-                    {locale === "zh" ? "取消" : "Annuler"}
-                  </Button>
-                </div>
-              </div>
+              <SaleTerminationForm
+                key={selected.id}
+                {...formProps}
+                onSubmit={handleTerminateSale}
+              />
             )}
           </div>
-        </SalePanelShell>
+        </RightDrawer>
       )}
     </OperationalPage>
-  );
-}
-
-function SalePanelShell({
-  onClose,
-  title,
-  badge,
-  children,
-}: {
-  onClose: () => void;
-  title: string;
-  badge?: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  return (
-    <RightDrawer open title={title} badge={badge} onClose={onClose}>
-      {children}
-    </RightDrawer>
   );
 }

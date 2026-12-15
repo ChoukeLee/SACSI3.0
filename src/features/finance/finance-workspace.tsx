@@ -8,6 +8,8 @@ import { parseFinanceRead } from "./finance-read";
 import { CimacExportActions } from "./cimac-export-actions";
 import { FinanceWorkbench } from "./finance-workbench";
 import { getFinanceActualCash } from "./finance-actual-cash-server";
+import { loadCashComparison } from "./finance-cash-comparison-server";
+import type { CashComparison } from "./finance-cash-comparison";
 import {
   decodeFinanceWorkbenchRead,
   financeWorkbenchKey,
@@ -40,9 +42,9 @@ export async function FinanceWorkspace({
         )));
   const today = new Date().toISOString().slice(0, 10);
   const query = parseFinanceRead(params);
-  if (cashView && !query.filters.dateFrom && !query.filters.dateTo) {
-    query.filters.dateFrom = `${today.slice(0, 7)}-01`;
-    query.filters.dateTo = today;
+  if (cashView) {
+    query.filters.dateFrom ||= `${today.slice(0, 7)}-01`;
+    query.filters.dateTo ||= today;
   }
   const mode = financeWorkbenchMode(
     params.view === "cash" && cashView ? { ...params, view: undefined } : params,
@@ -93,15 +95,29 @@ export async function FinanceWorkspace({
   }
   let result = null;
   let actualCash = null;
+  let comparison: CashComparison | null | undefined;
   let actualCashUnavailable = false;
   if (cashView) {
     try {
-      actualCash = await getFinanceActualCash({
+      const scope = {
         projectId: project.id,
         buildingId: query.filters.buildingId,
-        dateFrom: query.filters.dateFrom || `${today.slice(0, 7)}-01`,
-        dateTo: query.filters.dateTo || today,
-      });
+        dateFrom: query.filters.dateFrom,
+        dateTo: query.filters.dateTo,
+      };
+      if (
+        params.compare === "ledger" &&
+        query.kind === "ledger" &&
+        !query.filters.search &&
+        !query.filters.direction &&
+        !query.filters.category
+      ) {
+        const review = await loadCashComparison(scope);
+        actualCash = review.cash;
+        comparison = review.comparison;
+      } else {
+        actualCash = await getFinanceActualCash(scope);
+      }
     } catch (error) {
       unstable_rethrow(error);
       actualCashUnavailable = true;
@@ -119,13 +135,14 @@ export async function FinanceWorkspace({
   // checks have their own explicitly named page instead of leaking into a project.
   return (
     <FinanceWorkbench
-      key={financeWorkbenchKey(query, mode)}
+      key={financeWorkbenchKey(query, mode) + (comparison === undefined ? "" : ":compare")}
       scopeKey={financeWorkbenchKey(query, mode)}
       query={query}
       mode={mode}
       result={result}
       cashView={cashView}
       actualCash={actualCash}
+      comparison={comparison}
       actualCashUnavailable={actualCashUnavailable}
       projects={projects}
       buildings={buildings}

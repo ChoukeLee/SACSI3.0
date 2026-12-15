@@ -12,7 +12,8 @@ vi.mock("@/features/leases/unified-lease-collections-page", () => ({
   loadUnifiedLeaseCollections: mocks.collections,
 }));
 
-import { loadRentalHomeData, rentalHomeMonth } from "@/features/management/rental-first-data";
+import { loadRentalCash, loadRentalFollowups } from "@/features/management/rental-first-data";
+import { rentalHomePeriod, rentalBusinessDate } from "@/features/management/rental-period";
 
 const projectId = "11111111-1111-4111-8111-111111111111";
 const viewerId = "22222222-2222-4222-8222-222222222222";
@@ -69,25 +70,25 @@ beforeEach(() => {
 });
 
 it("passes the verified project, viewer, locale and independent cash period to each read", async () => {
-  const result = await loadRentalHomeData(params);
+  const result = await loadRentalFollowups(params);
   expect(mocks.collections).toHaveBeenCalledExactlyOnceWith({
     project: projectId,
     viewerId,
     locale: "fr",
   });
+  expect(result.rows).toEqual(rows);
+  expect(result.unavailable).toEqual(collections.unavailable);
+  expect(mocks.cash).not.toHaveBeenCalled();
+});
+
+it("maps rent-specific receipt counts and each original currency without including deposits in rent", async () => {
+  const cash = await loadRentalCash(projectId, rentalHomePeriod(undefined, params.today));
   expect(mocks.cash).toHaveBeenCalledExactlyOnceWith({
     projectId,
     dateFrom: "2026-11-01",
     dateTo: "2026-11-11",
   });
-  expect(result.rows).toEqual(rows);
-  expect(result.unavailable).toEqual(collections.unavailable);
-  expect(result.month).toBe("2026-11");
-});
-
-it("maps rent-specific receipt counts and each original currency without including deposits in rent", async () => {
-  const result = await loadRentalHomeData(params);
-  expect(result.cash).toEqual({
+  expect(cash).toEqual({
     rentIncomeXof: 650000,
     expenseXof: 2620000,
     rentCount: 3,
@@ -101,48 +102,28 @@ it("maps rent-specific receipt counts and each original currency without includi
       { currency: "USD", income: 15000, expense: 0 },
     ],
   });
-  expect(result.cash?.rentIncomeXof).not.toBe(actual.incomeXof + actual.depositInXof);
+  expect(cash?.rentIncomeXof).not.toBe(actual.incomeXof + actual.depositInXof);
 });
 
-it("keeps successful cash facts when collection reads fail without making a complete empty rental view", async () => {
+it("keeps unavailable collections distinct from an empty rental view", async () => {
   mocks.collections.mockRejectedValue(new Error("private-query-host: collection timeout"));
-  const result = await loadRentalHomeData(params);
-  expect(mocks.cash).toHaveBeenCalledOnce();
-  expect(result.cash?.rentIncomeXof).toBe(actual.rentIncomeXof);
-  expect(result.cash?.originals).toHaveLength(3);
+  const result = await loadRentalFollowups(params);
   expect(result.rows).toEqual([]);
   expect(result.unavailable).toEqual({ apartments: true, operatingAssets: true });
   expect(JSON.stringify(result)).not.toContain("private-query-host");
 });
 
-it("keeps available collections when the cash read fails and returns null instead of zero amounts", async () => {
+it("returns null instead of zero amounts when the cash source fails", async () => {
   mocks.cash.mockRejectedValue(new Error("cash unavailable"));
-  const result = await loadRentalHomeData(params);
-  expect(mocks.collections).toHaveBeenCalledOnce();
-  expect(result.rows).toEqual(rows);
-  expect(result.unavailable).toEqual(collections.unavailable);
-  expect(result.cash).toBeNull();
+  expect(await loadRentalCash(projectId, rentalHomePeriod(undefined, params.today))).toBeNull();
 });
 
-it("starts both independent reads before waiting for either result", async () => {
-  let finishCollections!: (value: typeof collections) => void;
-  let finishCash!: (value: FinanceActualCashSnapshot) => void;
-  mocks.collections.mockReturnValue(
-    new Promise<typeof collections>((resolve) => {
-      finishCollections = resolve;
-    }),
-  );
-  mocks.cash.mockReturnValue(
-    new Promise<FinanceActualCashSnapshot>((resolve) => {
-      finishCash = resolve;
-    }),
-  );
-  const pending = loadRentalHomeData(params);
-  expect(mocks.collections).toHaveBeenCalledOnce();
-  expect(mocks.cash).toHaveBeenCalledOnce();
-  finishCash(actual);
-  finishCollections(collections);
-  expect((await pending).cash?.rentCount).toBe(3);
+it.each([
+  ["2026-11-30T23:59:59.999Z", "2026-11-30"],
+  ["2026-12-01T00:00:00.000Z", "2026-12-01"],
+  ["2026-12-01T00:30:00+02:00", "2026-11-30"],
+])("uses the Abidjan business day at %s", (at, day) => {
+  expect(rentalBusinessDate(new Date(at))).toBe(day);
 });
 
 it.each([
@@ -160,7 +141,7 @@ it.each([
   ["2026-11"],
   202611,
 ])("falls back to the current month for invalid month input %j", (month) => {
-  expect(rentalHomeMonth(month, params.today)).toBe("2026-11");
+  expect(rentalHomePeriod(month, params.today).month).toBe("2026-11");
 });
 
 it.each([
@@ -172,19 +153,21 @@ it.each([
 ])(
   "uses the calendar boundary for %s without changing rental due dates",
   async (month, end, asOf) => {
-    const result = await loadRentalHomeData({ ...params, today: asOf, requestedMonth: month });
+    const result = rentalHomePeriod(month, asOf);
+    await loadRentalCash(projectId, result);
     expect(result.month).toBe(month);
     expect(mocks.cash).toHaveBeenCalledExactlyOnceWith({
       projectId,
       dateFrom: `${month}-01`,
       dateTo: end,
     });
-    expect(result.rows[0].dueDate).toBe("2026-11-06");
+    expect((await loadRentalFollowups(params)).rows[0].dueDate).toBe("2026-11-06");
   },
 );
 
 it("falls back from a future requested period and caps current-month cash at the as-of date", async () => {
-  const result = await loadRentalHomeData({ ...params, requestedMonth: "2028-02" });
+  const result = rentalHomePeriod("2028-02", params.today);
+  await loadRentalCash(projectId, result);
   expect(result.month).toBe("2026-11");
   expect(mocks.cash).toHaveBeenCalledExactlyOnceWith({
     projectId,
@@ -203,8 +186,10 @@ it.each(["collections", "cash"] as const)(
       interruption = error;
     }
     mocks[source].mockRejectedValue(interruption);
-    await expect(loadRentalHomeData(params)).rejects.toBe(interruption);
-    expect(mocks.collections).toHaveBeenCalledOnce();
-    expect(mocks.cash).toHaveBeenCalledOnce();
+    const promise =
+      source === "cash"
+        ? loadRentalCash(projectId, rentalHomePeriod(undefined, params.today))
+        : loadRentalFollowups(params);
+    await expect(promise).rejects.toBe(interruption);
   },
 );

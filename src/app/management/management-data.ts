@@ -6,13 +6,13 @@ export const getProjects = cache(async () => {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("projects")
-    .select(
-      "id, code, display_name, brand_name, project_kind, construction_status, allows_daily_rental, allows_long_lease, allows_sale, is_active, notes, created_at, updated_at",
-    )
+    // Restrictive project RLS applies can_access_project(id) to this session.
+    // This is the only context the rental homepage needs before streaming.
+    .select("id, code, allows_sale")
     .eq("is_active", true)
     .order("code");
   if (error) throw new Error(`Failed to load projects: ${error.message}`);
-  return (data ?? []) as ProjectRow[];
+  return (data ?? []) as Pick<ProjectRow, "id" | "code" | "allows_sale">[];
 });
 
 export const getBuildings = cache(async () => {

@@ -221,6 +221,60 @@ describe("actual cash proof and identity", () => {
     expect(report.rentIncomeXof).toBe(0);
     expect(report.costCoverageComplete).toBe(false);
   });
+  it("rejects a mixed XOF/native payment including any linked operating copy", () => {
+    const report = buildFinanceActualCash({
+      ...scope,
+      ledger: [
+        { ...ledger[0], amount_xof: 100, currency: "XOF" },
+        { ...ledger[1], amount_xof: 0, amount_native: 10, currency: "USD" },
+      ],
+      payments: [payment],
+      operations: operations(),
+      operationLinks: [{ id: "e1", payment_id: "p1", ledger_entry_id: "l1" }],
+    });
+    expect(report.rows).toEqual([]);
+    expect(report.nativeTotals).toEqual([]);
+    expect(report.unverifiedLedgerCount).toBe(3);
+  });
+  it.each(["XOF", "USD", "CNY"] as const)(
+    "requires an exact split to the cent in %s",
+    (currency) => {
+      const native = currency !== "XOF";
+      const input = {
+        ...scope,
+        ledger: ledger.map((row, i) => ({
+          ...row,
+          currency,
+          amount_xof: native ? 0 : (i + 1) / 10,
+          amount_native: native ? (i + 1) / 10 : null,
+        })),
+      };
+      const original = {
+        ...payment,
+        currency,
+        native_settlement: native,
+        exchange_rate_to_xof: native ? null : 1,
+      };
+      const read = (amount: number) =>
+        buildFinanceActualCash({ ...input, payments: [{ ...original, amount }] });
+      expect(read(0.3).rows).toHaveLength(1);
+      for (const amount of [0.29, 0.31]) {
+        expect(read(amount)).toMatchObject({ rows: [], unverifiedLedgerCount: 2 });
+      }
+    },
+  );
+  it("preserves the XOF posting of a converted CNY receipt at PostgreSQL precision", () => {
+    const report = buildFinanceActualCash({
+      ...scope,
+      ledger: [
+        { ...ledger[0], currency: "XOF", amount_native: null, amount_cny: 1, amount_xof: 1.01 },
+      ],
+      payments: [{ ...payment, currency: "CNY", amount: 1, exchange_rate_to_xof: 1.005 }],
+    });
+    expect(report.incomeXof).toBe(1.01);
+    expect(report.nativeTotals).toEqual([{ currency: "CNY", incoming: 1, outgoing: 0 }]);
+    expect(report.unknownBookedCount).toBe(0);
+  });
   it("does not use an unmatched payment or incomplete component sum as a verified receipt", () => {
     const report = buildFinanceActualCash({ ...scope, ledger: [ledger[0]], payments: [payment] });
     expect(report.rows).toHaveLength(0);

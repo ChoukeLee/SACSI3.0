@@ -1,4 +1,5 @@
 import type { FinanceFilters, FinanceReadResult } from "@/features/finance/finance-read";
+import type { CashComparison } from "@/features/finance/finance-cash-comparison";
 import {
   directionDisplayLabel,
   financialBusinessLabel,
@@ -39,6 +40,11 @@ export interface ReportWorkspaceData {
   trend: ReportTrend[];
   asOf: string;
   exportHref: string;
+  comparison?: CashComparison | null;
+}
+
+export function canCompareReport(query: ReportQuery, workArea: ReportWorkspaceData["workArea"]) {
+  return workArea === "sacsi" && query.kind === "ledger" && !query.search && !query.direction;
 }
 
 export type ReportParams = Record<string, string | string[] | undefined>;

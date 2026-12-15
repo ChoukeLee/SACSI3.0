@@ -4,8 +4,11 @@ import { afterEach, expect, it } from "vitest";
 import {
   RentalFirstDashboard,
   type RentalHomeCash,
-  type RentalHomeData,
+  RentalCashPanel,
+  RentalFollowupPanels,
+  type RentalHomeCollections,
 } from "@/features/management/rental-first-dashboard";
+import { rentalHomePeriod } from "@/features/management/rental-period";
 import type { UnifiedLeaseCollectionRow } from "@/features/leases/unified-lease-collections-model";
 
 const projectId = "11111111-1111-4111-8111-111111111111";
@@ -46,6 +49,8 @@ function row(
   };
 }
 
+type RentalHomeData = RentalHomeCollections & { cash: RentalHomeCash | null; month: string };
+
 function data(patch: Partial<RentalHomeData> = {}): RentalHomeData {
   return {
     rows: [
@@ -83,14 +88,23 @@ afterEach(() => hosts.splice(0).forEach((host) => host.remove()));
 
 function render(value = data(), options: { locale?: "zh" | "fr"; allowsSale?: boolean } = {}) {
   const host = document.createElement("div");
+  const locale = options.locale ?? "zh";
   host.innerHTML = renderToStaticMarkup(
     <RentalFirstDashboard
-      data={value}
-      locale={options.locale ?? "zh"}
+      locale={locale}
       today={today}
       projectId={projectId}
       allowsSale={options.allowsSale ?? true}
-    />,
+    >
+      <RentalFollowupPanels data={value} locale={locale} />
+      <RentalCashPanel
+        cash={value.cash}
+        locale={locale}
+        projectId={projectId}
+        today={today}
+        period={rentalHomePeriod(value.month, today)}
+      />
+    </RentalFirstDashboard>,
   );
   document.body.append(host);
   hosts.push(host);

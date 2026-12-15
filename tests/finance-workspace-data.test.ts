@@ -3,6 +3,10 @@ import type { ReactElement } from "react";
 import type { FinanceWorkbenchProps } from "@/features/finance/finance-workbench";
 const mock = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), metadataError: false }));
 const cash = vi.hoisted(() => ({ read: vi.fn() }));
+const compare = vi.hoisted(() => vi.fn());
+vi.mock("@/features/finance/finance-cash-comparison-server", () => ({
+  loadCashComparison: compare,
+}));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => mock }));
 vi.mock("@/features/finance/finance-workbench", () => ({ FinanceWorkbench: () => null }));
@@ -61,6 +65,39 @@ async function load(
   })) as ReactElement<FinanceWorkbenchProps>;
 }
 describe("finance server read path", () => {
+  it("only opens the comparison on demand and preserves the authorized project, building and dates", async () => {
+    const params = {
+      view: "cash",
+      kind: "ledger",
+      compare: "ledger",
+      dateFrom: "2026-11-01",
+      dateTo: "2026-11-30",
+      projectId: project,
+      buildingId: building,
+    };
+    const confirmed = { rows: [], incomeXof: 2 };
+    compare.mockResolvedValueOnce({ cash: confirmed, comparison: null });
+    const view = await load(params);
+    expect(compare).toHaveBeenCalledExactlyOnceWith({
+      projectId: project,
+      buildingId: building,
+      dateFrom: params.dateFrom,
+      dateTo: params.dateTo,
+    });
+    expect(view.props.actualCash).toBe(confirmed);
+    expect(view.props.comparison).toBeNull();
+    expect(cash.read).not.toHaveBeenCalled();
+    for (const overrides of [
+      { compare: undefined },
+      { projectId: other },
+      { buildingId: other },
+      { search: "A" },
+      { direction: "income" },
+      { category: "property_fee" },
+    ])
+      await load({ ...params, ...overrides });
+    expect(compare).toHaveBeenCalledTimes(1);
+  });
   it("opens the SACSI default as actual cash for the current month without changing explicit ledger reads", async () => {
     const page = await load({});
     const today = new Date().toISOString().slice(0, 10);

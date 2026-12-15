@@ -23,6 +23,11 @@ it("prevents presentation modules from importing the large calendar controller",
     "src/features/daily-rentals/calendar-view-parts.tsx",
     "src/features/daily-rentals/calendar-finance-panel.tsx",
     "src/features/daily-rentals/booking-panel.tsx",
+    "src/features/daily-rentals/booking-backfill-form.tsx",
+    "src/features/daily-rentals/booking-create-form.tsx",
+    "src/features/daily-rentals/booking-detail-summary.tsx",
+    "src/features/daily-rentals/booking-in-house-actions.tsx",
+    "src/features/daily-rentals/booking-checkout-correction.tsx",
   ])
     expect(imports(file)).not.toContain("./calendar");
 });

@@ -126,8 +126,16 @@ function list(value: unknown, maximum = 30): unknown[] {
   if (!Array.isArray(value) || !value.length || value.length > maximum) return invalid();
   return value;
 }
+/** Restricted finance workflow only. Mirrored into the shipped connector and
+ * checked against private.cimac_shop_excluded_v1 in native regression. */
+export const cimacFinanceBlockedShops: readonly string[] = Object.freeze(["231"]);
 function unitNo(value: unknown): string {
-  if (typeof value !== "string" || !/^\d{3,4}$/.test(value) || value === "231") return invalid();
+  if (
+    typeof value !== "string" ||
+    !/^\d{3,4}$/.test(value) ||
+    cimacFinanceBlockedShops.includes(value)
+  )
+    return invalid();
   return value;
 }
 function receipt(value: unknown, today: string): CimacFinanceReceipt {

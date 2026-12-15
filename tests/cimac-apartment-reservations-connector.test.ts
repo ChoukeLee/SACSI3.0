@@ -263,7 +263,7 @@ describe("dedicated B17 unpaid apartment reservation connector", () => {
   );
 
   it("keeps the optional feature compatible with old workflow capabilities and includes its standalone module", () => {
-    expect(VERSION).toBe("0.10.0");
+    expect(VERSION).toBe("0.10.1");
     const old = manifest();
     delete (old as Partial<typeof old>).cimacApartmentReservations;
     expect(checkManifest(old)).toEqual(old);

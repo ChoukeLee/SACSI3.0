@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAllPages } from "@/lib/supabase/fetch-all";
@@ -260,21 +261,12 @@ function readLeaseEvidence(value: unknown, reviewedOn: unknown): OperatingAssetL
   return evidence;
 }
 
-export async function fetchAssetOperations(
-  input: { projectId?: string; includeLeaseEvidence?: boolean } = {},
-): Promise<
-  AssetOperationsData & {
-    leaseEvidence?: Readonly<Record<string, OperatingAssetLeaseEvidence>>;
-  }
-> {
-  await requireRole("admin", "boss", "finance");
+// The follow-up and cash sections need the same authorized RPC result. Share
+// only this read within one React server render. Lease evidence, owner data and
+// cash attribution have distinct scopes and failure modes.
+const readOperations = cache(async (viewerId: string, projectId: string) => {
+  if (!viewerId || !projectId) throw new Error("AssetOperationsProjectUnavailable");
   const supabase = await createClient();
-  let projectId = input.projectId;
-  if (!projectId) {
-    const project = await supabase.from("projects").select("id").eq("code", "SACSI").single();
-    if (project.error || !project.data?.id) throw new Error("AssetOperationsProjectUnavailable");
-    projectId = project.data.id as string;
-  }
   const result = await supabase.rpc("asset_operations_read_rpc", { p_project_id: projectId });
   if (result.error) {
     if (result.error.code === "PGRST202" || result.error.code === "42883")
@@ -289,6 +281,25 @@ export async function fetchAssetOperations(
     typeof result.data.canWrite !== "boolean"
   )
     throw new Error("AssetOperationsReadUnavailable");
+  return result.data as AssetOperationsData;
+});
+
+export async function fetchAssetOperations(
+  input: { projectId?: string; includeLeaseEvidence?: boolean } = {},
+): Promise<
+  AssetOperationsData & {
+    leaseEvidence?: Readonly<Record<string, OperatingAssetLeaseEvidence>>;
+  }
+> {
+  const viewer = await requireRole("admin", "boss", "finance");
+  const supabase = await createClient();
+  let projectId = input.projectId;
+  if (!projectId) {
+    const project = await supabase.from("projects").select("id").eq("code", "SACSI").single();
+    if (project.error || !project.data?.id) throw new Error("AssetOperationsProjectUnavailable");
+    projectId = project.data.id as string;
+  }
+  const data = await readOperations(viewer.id, projectId);
   const sourceColumns = input.includeLeaseEvidence
     ? "id,source_key,lease:asset_operation_lease_evidence(evidence,reviewed_on)"
     : "id,source_key";
@@ -307,7 +318,6 @@ export async function fetchAssetOperations(
     throw new Error("AssetOperationsReadUnavailable", { cause: error });
   });
   const keys = new Map(sourceKeys.map((row) => [row.id, row.source_key]));
-  const data = result.data as AssetOperationsData;
   if (data.assets.some((asset) => !keys.has(asset.id)))
     throw new Error("AssetOperationsReadUnavailable");
   const leaseEvidence = input.includeLeaseEvidence

@@ -1,9 +1,12 @@
 import "server-only";
+import { unstable_rethrow } from "next/navigation";
+import { loadCashComparison } from "@/features/finance/finance-cash-comparison-server";
 import { decodeNativeSummary } from "@/lib/native-money";
 
 import { createClient } from "@/lib/supabase/server";
 import type { FinanceReadResult } from "@/features/finance/finance-read";
 import {
+  canCompareReport,
   parseReportQuery,
   reportExportHref,
   reportFinanceFilters,
@@ -165,5 +168,25 @@ export async function loadReportData(
   )
     throw new Error("ReportReadScopeMismatch");
   const trend = query.kind === "ledger" ? decodeTrend(trendRead.data, query.month) : [];
-  return { query, projects, result, trend, asOf, exportHref: reportExportHref(query), workArea };
+  const report: ReportWorkspaceData = {
+    query,
+    projects,
+    result,
+    trend,
+    asOf,
+    exportHref: reportExportHref(query),
+    workArea,
+  };
+  if (params.compare === "ledger" && canCompareReport(query, workArea)) {
+    const { projectId, dateFrom, dateTo } = reportFinanceFilters(query);
+    try {
+      report.comparison = (
+        await loadCashComparison({ projectId, dateFrom, dateTo }, result)
+      ).comparison;
+    } catch (error) {
+      unstable_rethrow(error);
+      report.comparison = null;
+    }
+  }
+  return report;
 }

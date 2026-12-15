@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { normalizeCimacMaintenanceRequest, verifyCimacMaintenanceResult } from './cimac-maintenance.mjs';
 import { normalizeCimacFinanceRequest, verifyCimacFinanceResult } from './cimac-finance.mjs';
 import { normalizeApartmentReservationQuery, normalizeApartmentReservationRequest, normalizeApartmentReservationStatus, apartmentReservationFeatureAvailable, verifyApartmentReservationQuery, assertApartmentReservationSnapshot, verifyApartmentReservationResult, verifyApartmentReservationHistory } from './apartment-reservations.mjs';
-export const VERSION = '0.10.0';
+export const VERSION = '0.10.1';
 export const PROTOCOL = '1.0';
 export function parseCommandInput(text,command) {
   if(typeof text!=='string' || Buffer.byteLength(text)>(command==='execute'?262144:65536))throw new Error('input_too_large');

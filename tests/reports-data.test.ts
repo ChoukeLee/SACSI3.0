@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const mocks = vi.hoisted(() => ({ rpc: vi.fn(), projects: vi.fn(), create: vi.fn() }));
+const compare = vi.hoisted(() => vi.fn());
+vi.mock("@/features/finance/finance-cash-comparison-server", () => ({
+  loadCashComparison: compare,
+}));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: mocks.create,
 }));
@@ -65,6 +69,35 @@ beforeEach(() => {
   }));
 });
 describe("financial checking server read", () => {
+  it("compares the same SACSI ledger month on demand and leaves filtered or CIMAC reports alone", async () => {
+    const params = { month: "2026-11", compare: "ledger" };
+    const sameProject = { workArea: "sacsi" as const };
+    compare.mockResolvedValueOnce({ comparison: { dateFrom: "2026-11-01" } });
+    const report = await loadReportData(params, sameProject);
+    expect(compare).toHaveBeenCalledExactlyOnceWith(
+      { projectId: sacsi, dateFrom: "2026-11-01", dateTo: "2026-11-30" },
+      report.result,
+    );
+    expect(report.comparison?.dateFrom).toBe("2026-11-01");
+    await loadReportData(params, { workArea: "cimac" });
+    for (const extra of [
+      { compare: undefined },
+      { direction: "income" },
+      { kind: "receivables" },
+      { search: "APT" },
+    ])
+      await loadReportData({ ...params, ...extra }, sameProject);
+    expect(compare).toHaveBeenCalledTimes(1);
+  });
+  it("does not suppress the normal report when cash evidence is unavailable", async () => {
+    compare.mockRejectedValueOnce(new Error("ActualCashReadUnavailable"));
+    const result = await loadReportData(
+      { month: "2026-11", compare: "ledger" },
+      { workArea: "sacsi" },
+    );
+    expect(result.result.summary.income).toBe(100.25);
+    expect(result.comparison).toBeNull();
+  });
   it.each(["sacsi", "cimac"] as const)(
     "locks %s report content, trend, summary and export to the same project",
     async (workArea) => {

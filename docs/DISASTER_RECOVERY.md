@@ -1,5 +1,11 @@
 # 完整灾备演练
 
+## 2026-12-15 本地归档复测
+
+使用 `npm run rehearse:backup -- outputs/disaster-recovery/backup-MkuHwZ` 重验 2026-10-06 17:24:19 UTC 的已有加密快照。恢复到新建的断网 Docker 容器，数据目录和临时文件仅放在内存文件系统。数据库结构和 75 张表的记录摘要均匹配。归档中的 Storage 对象为 0，未重测登录、附件服务或整站切换。容器已清理。
+
+本轮保留本地备份方案。分支已移除旧的部分 JSON 定时导出配置，远端运行状态须单独确认。旧归档无法覆盖 10 月 6 日以后的变更。发布前运行 `scripts/local-backup.ps1` 创建新快照，带新目录执行上述命令，按下文另行检查登录、附件和独立密钥保管。避免将数据库连接信息或解密密钥放入命令历史、提交或日志。
+
 ## 2026-10-06 更新：最新快照恢复与发布预检
 
 新快照 `outputs/disaster-recovery/backup-MkuHwZ` 的恢复点为 2026-10-06 17:24:19 UTC（阿比让时间），完成备份于17:25:23。使用新的 `sacsi-dr-20261006` 内部网络和空数据卷；9月23日的恢复库、旧归档和原有测试库全部保留。
@@ -82,7 +88,7 @@
 - 来源为 Supabase 项目 SACSI3.0，不是独立的 CIMAC 项目；PostgreSQL 17。
 - 只读目录查询：public 30 张表，private 7 张表；auth.users 7 个账号。
 - storage.buckets 2 个，storage.objects 0 个；public.attachments 0 条。这只说明当前数据库与 Storage 目录状态，不证明微信群、本机、Excel 或其他外部原始凭证已被备份。
-- 现有 `scripts/backup-full.mjs` 是逐表 REST JSON 导出，固定清单只有 21 张现存业务表，另有 1 张清单中的表在线上不存在。遗漏 9 张 public 表和全部 7 张 private 表；没有数据库一致性快照，也不包含完整 Auth、DDL、权限或 Storage 文件本体。读表失败会跳过，因此不能作为完整灾备依据。
+- 当时的 `scripts/backup-full.mjs` 是逐表 REST JSON 导出，固定清单只有 21 张现存业务表，另有 1 张清单中的表在线上不存在。遗漏 9 张 public 表和全部 7 张 private 表，没有数据库一致性快照，也不包含完整 Auth、DDL、权限或 Storage 文件本体。读表失败会跳过，因此不能作为完整灾备依据。本分支已移除该脚本。
 - 本机 `outputs/backups/` 目前只有一份 2026-09-19 的长租财务 JSON，不是完整备份。未确认 GitHub 备份作业近期是否成功，也未验证云端备份保留情况。
 - 本地 `sacsi-isolated-test` Docker 服务运行正常，但这是已有测试环境，不得用生产恢复覆盖它。
 - `.env.local` 目前仅有 Supabase URL、anon key、service-role key；本进程也没有数据库连接凭据。SQL 连接器可做只读目录查询，不等于已具备可交给 pg_dump 的数据库连接。

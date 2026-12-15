@@ -1,0 +1,124 @@
+{
+  "snapshot": "2026-12-15",
+  "since": "20261101",
+  "through": "20261203022354",
+  "algorithm": "sha256/utf8/lf/trim",
+  "versions": {
+    "20261102184837": {
+      "name": "cimac_b17_apartment_directory",
+      "sha256": "1f6d0663bb141da53d6dd8a53770ec30deb47e0ce815d67b9a24ce8802189266"
+    },
+    "20261102192233": {
+      "name": "cimac_finance_completion",
+      "sha256": "1de9e825705aeff81696a59a69ecbd37633240ff52b94d49d1abee7bd2449704"
+    },
+    "20261102192937": {
+      "name": "cimac_finance_commercial_scope",
+      "sha256": "4e0cbc9a0273867e2dc4ea00a0281e2e93a678d313a66c9d91a322671e4a7c12"
+    },
+    "20261102193036": {
+      "name": "cimac_b17_apartment_reservations",
+      "sha256": "7b5f5b2e04fa1a7fc23c432df478814f52ee93c41a4a8a4da71b36fff3aedd83"
+    },
+    "20261104090000": {
+      "name": "missing_monthly_rent_collection",
+      "sha256": "c04d1ec4a724d8c4c2ea214bad7babf0f0754cf851e3ad19dd8fe380284b172c"
+    },
+    "20261107164453": {
+      "name": "asset_operations_pilot",
+      "sha256": "f5e0b87376ea392c42b34f3a9af8ed952f9dca6809871bfbd1a03cdc6b6eafdb"
+    },
+    "20261107172242": {
+      "name": "asset_operations_finance_intake",
+      "sha256": "965629ce1b56c8fa1a11c0b5dfae86b8878ed891e8e574ef9c01ec62d58f13cb"
+    },
+    "20261107232358": {
+      "name": "source_sale_registration_native_money",
+      "sha256": "1675ca610671dc82dae99cc11f63d1d173e397bb36f58c55bfbd9ef6d3319147"
+    },
+    "20261109184914": {
+      "name": "asset_operation_lease_evidence",
+      "sha256": "77c1637ae2308c0bee7e017c791a34f96b85984a57b6316a7f515e1a1fe8f9b3"
+    },
+    "20261110001416": {
+      "name": "sale_internal_offset_reporting",
+      "sha256": "9915f5df542477f80d08e13966bc8842f58703f9beea139df267ab51b8a657e0"
+    },
+    "20261110003530": {
+      "name": "verified_sacsi11_monthly_rent_schedule",
+      "sha256": "1db33c5e8d83c01e7220729d6bd01a4ad7dd5d36e8277536e44eaa6c1c26763e"
+    },
+    "20261110010134": {
+      "name": "lease_internal_offset_reporting",
+      "sha256": "2bb86452ffa232195f88fa644aa68260a306c863efde2350b07217f0026cf599"
+    },
+    "20261110085444": {
+      "name": "verified_sacsi7_monthly_rent_schedule",
+      "sha256": "47c84b43d3ee0eb74ef7cdef69d42f69d745a4692751feb4a2b0b652a80cf6c1"
+    },
+    "20261110161157": {
+      "name": "asset_operation_booked_xof",
+      "sha256": "ea007e74e7a183349ff50f7ecce949a75294552fd6df3c3be67850781459a9e7"
+    },
+    "20261110163000": {
+      "name": "daily_booking_notes",
+      "sha256": "7e4767f0ee2d5bddafa65b0f303e090a39385fa11b2b876960e868226e157266"
+    },
+    "20261111084851": {
+      "name": "repair_daily_reservation_cancellation",
+      "sha256": "2a89cda2f9535c24949513026c1ae43cbfb87e300f3ef1ed4ed1bf7f44ef070f"
+    },
+    "20261111105200": {
+      "name": "daily_cancel_refunded_reservations",
+      "sha256": "d4ad99dd38629ba3b0da04fd44b6967473ec7c31e0bf5dc1c9fc3e090d6f0225"
+    },
+    "20261113112455": {
+      "name": "asset_operations_owner_settlement",
+      "sha256": "5953e382be62f1f5b6efa9c0e78f2eb1e4dd82b452f852e45e4325ae143d81a2"
+    },
+    "20261113120436": {
+      "name": "asset_owner_rent_history_account",
+      "sha256": "1e47f035785b66836bb293c916ae77e297d8be65bdcb9a92bdd464b2961bd1b2"
+    },
+    "20261117184742": {
+      "name": "cimac_b17_paid_apartment_reservations",
+      "sha256": "05939c63d4e044164590340ca1a55869ce05eea162e001250f22564a37ca7adc"
+    },
+    "20261117200257": {
+      "name": "cimac_materialize_reserved_contracts",
+      "sha256": "e769216df973b1b994b7add35449e573ee988ae47ad7e2d72880bbfe791e8a22"
+    },
+    "20261119121226": {
+      "name": "cimac_apartment_combined_receipts",
+      "sha256": "4cbd82ad8ba0d5abf1315cfe795f67b75387020fc896b5f79376d28ebb31073b"
+    },
+    "20261128103330": {
+      "name": "asset_operations_confirm_outstanding_period",
+      "sha256": "f6ccbab89a1251e269e6a1dcfa51429a22dd4a831b897b288f48bdc55bf5e779"
+    },
+    "20261130105908": {
+      "name": "daily_in_house_backfill",
+      "sha256": "74eb9057a61b3e1589b6e61e9efc3f545e1fad0136e14f6ea24a7d286edaf120"
+    },
+    "20261130220635": {
+      "name": "cimac_apartment_paid_assignments",
+      "sha256": "48b770cdf858086dd0f78e829ae01c8d2bd0e85c2981d87300772d68c7b0e3be"
+    },
+    "20261202185309": {
+      "name": "sacsi_apartment_auto_billing",
+      "sha256": "56377ab99340d83e122015a6a37e35795381df138528aa4d762aceb03be59280"
+    },
+    "20261202185556": {
+      "name": "sacsi_apartment_schedule_preserve_legacy",
+      "sha256": "1bf8bbecbdaf500ddd6d790898eb9be9d0cac5c058158f8d3ef303eea3da149c"
+    },
+    "20261202191457": {
+      "name": "sacsi_apartment_paid_coverage_due_dates",
+      "sha256": "e793f96f8291c9697ae60637af14aadecdee308f471abe94658c912b4da5c71d"
+    },
+    "20261203022354": {
+      "name": "sacsi_apartment_rent_period_continuity",
+      "sha256": "241f635ee6108a40650c357a0f2d4f3f04879e31dfc80357d1b5df5c16a82098"
+    }
+  }
+}

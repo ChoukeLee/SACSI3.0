@@ -46,20 +46,21 @@ export async function createCustomer(
     ? await encryptDocumentNo(input.document_no_plain)
     : null;
 
-  const { data, error } = await supabase
-    .from("customers")
-    .insert({
+  const { data, error } = await supabase.rpc("customer_profile_save_rpc", {
+    p_operation: "create",
+    p_customer_id: null,
+    p_expected_updated_at: null,
+    p_patch: {
       name: input.name.trim(),
       gender: input.gender ?? null,
       document_type: input.document_type ?? null,
       encrypted_document_no: encrypted,
       phone: input.phone ?? null,
       notes: input.notes ?? null,
-    })
-    .select("*")
-    .single();
+    },
+  });
 
-  if (error) return { success: false, error: error.message };
+  if (error || !data) return { success: false, error: "客户资料未能核验保存，请刷新核对。" };
 
   revalidatePath("/customers");
   revalidatePath("/fr/customers");
@@ -92,11 +93,14 @@ export async function updateCustomer(
   if (input.phone !== undefined) update.phone = input.phone;
   if (input.notes !== undefined) update.notes = input.notes;
 
-  let mutation = supabase.from("customers").update(update).eq("id", id);
-  if (expectedUpdatedAt !== undefined) mutation = mutation.eq("updated_at", expectedUpdatedAt);
-  const { data, error } = await mutation.select("*").maybeSingle();
+  const { data, error } = await supabase.rpc("customer_profile_save_rpc", {
+    p_operation: "update",
+    p_customer_id: id,
+    p_patch: update,
+    p_expected_updated_at: expectedUpdatedAt ?? null,
+  });
 
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: "客户资料未能核验保存，请刷新核对。" };
   if (!data) return { success: false, error: "客户资料已变化或不可访问，请刷新后重试。" };
 
   revalidatePath("/customers");
@@ -105,14 +109,6 @@ export async function updateCustomer(
   revalidatePath("/fr/cimac", "layout");
   revalidatePath(`/customers/${id}`);
   revalidatePath(`/fr/customers/${id}`);
-
-  // audit log
-  await supabase.from("audit_logs").insert({
-    action: "update",
-    entity_type: "customer",
-    entity_id: id,
-    metadata: { updated_fields: Object.keys(update) },
-  });
 
   return { success: true, data };
 }

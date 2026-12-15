@@ -11,6 +11,7 @@ import type { FinanceWorkbenchProps } from "./finance-workbench";
 import type { FinanceActualCashRow } from "./finance-actual-cash-model";
 import { FinanceManualEntry } from "./finance-manual-entry";
 import { FinanceWorkbenchInspector } from "./finance-workbench-inspector";
+import { CashComparisonView } from "./finance-cash-comparison-view";
 import styles from "./finance-actual-cash.module.css";
 
 const operatingCategoryLabels: Record<string, [string, string]> = {
@@ -41,6 +42,7 @@ function businessDescription(description: string) {
 export function FinanceActualCashWorkbench({
   actualCash: data,
   actualCashUnavailable,
+  comparison,
   query,
   locale,
   buildings,
@@ -130,7 +132,10 @@ export function FinanceActualCashWorkbench({
         <Link href={`${prefix}/finance?${ledgerParams}`}>
           {text("分录与应收", "Écritures et créances")}
         </Link>
-        <Link href={`${prefix}/reports`} className={styles.reportLink}>
+        <Link
+          href={`${prefix}/reports?${new URLSearchParams({ month: currentMonth, projectId: query.filters.projectId ?? "" })}`}
+          className={styles.reportLink}
+        >
           {text("经营报表", "Rapports")}
           <ArrowUpRight size={14} aria-hidden="true" />
         </Link>
@@ -248,6 +253,20 @@ export function FinanceActualCashWorkbench({
               </small>
             </div>
           </section>
+          <CashComparisonView
+            locale={locale}
+            comparison={comparison}
+            building={selectedBuilding?.display_name || selectedBuilding?.code}
+            filtered={
+              !!(search || direction !== "all" || query.filters.direction || query.filters.category)
+            }
+            href={cashHref({
+              compare: comparison === undefined ? "ledger" : undefined,
+              search: undefined,
+              direction: undefined,
+              category: undefined,
+            })}
+          />
           <details className={styles.native}>
             <summary>{text("原币收付款与押金", "Mouvements en devise et dépôts")}</summary>
             <p>

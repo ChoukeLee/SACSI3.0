@@ -33,7 +33,13 @@ const ledgerColumns =
   "id,payment_id,building_id,unit_id,entry_date,direction,category,amount_xof,currency,amount_native,description";
 
 const read = cache(
-  async (projectId: string, dateFrom: string, dateTo: string, buildingId?: string) => {
+  async (
+    projectId: string,
+    dateFrom: string,
+    dateTo: string,
+    buildingId?: string,
+    trace = false,
+  ) => {
     await requireRole("admin", "boss", "finance");
     const client = await createClient();
     const project = await client.from("projects").select("id,code").eq("id", projectId).single();
@@ -239,7 +245,7 @@ const read = cache(
     const payments = [...paymentMap.values()].filter(
       (payment) => !ambiguousPaymentIds.includes(payment.id),
     );
-    return buildFinanceActualCash({
+    const evidence = {
       projectId,
       dateFrom,
       dateTo,
@@ -248,16 +254,28 @@ const read = cache(
       reversedPaymentIds,
       operations: operationDirectory,
       operationLinks,
-    });
+      ambiguousPaymentIds,
+    };
+    return { cash: buildFinanceActualCash(evidence), evidence: trace ? evidence : null };
   },
 );
 
 /** Authenticated read model shared by the home page and the SACSI cash workspace. */
-export function getFinanceActualCash({
+export async function getFinanceActualCash({
   projectId,
   dateFrom,
   dateTo,
   buildingId,
 }: FinanceActualCashScope) {
-  return read(projectId, dateFrom, dateTo, buildingId);
+  return (await read(projectId, dateFrom, dateTo, buildingId)).cash;
+}
+
+/** Only the on-demand comparison consumes detailed, server-side source rows. */
+export function getCashWithEvidence({
+  projectId,
+  dateFrom,
+  dateTo,
+  buildingId,
+}: FinanceActualCashScope) {
+  return read(projectId, dateFrom, dateTo, buildingId, true);
 }

@@ -26,6 +26,8 @@ jobs:
         run: npm ci
       - name: Validate (rules + typecheck + build)
         run: npm run validate
+      - name: Verify anonymous access against production build
+        run: npm run check:built-access
       - name: Test
         run: npm test
 

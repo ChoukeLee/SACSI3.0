@@ -9,6 +9,9 @@ coverage
 *.tsbuildinfo
 outputs/
 work/
+/output/
+/.local-backups/
+/tmp/
 /output/pdf/recovery-key/
 docs/design/
 

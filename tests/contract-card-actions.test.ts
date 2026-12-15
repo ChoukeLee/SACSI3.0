@@ -8,9 +8,11 @@ const read = (path: string) => readFileSync(resolve(root, path), "utf8");
 describe("contract card shortcuts", () => {
   it("keeps long-lease detail, finance and print actions distinct", () => {
     const source = read("src/features/leases/lease-list.tsx");
-    expect(source).toContain("onClick={() => openDetail(contract.id)}");
-    expect(source).toContain('openDetail(contract.id, "finance")');
-    expect(source).toMatch(/icon=\{FileText\}[\s\S]{0,240}printById\(contract.id\)/);
+    const matrix = read("src/features/leases/lease-floor-matrix.tsx");
+    expect(source).toContain("<LeaseFloorMatrix");
+    expect(matrix).toContain("onClick={() => openDetail(contract.id)}");
+    expect(matrix).toContain('openDetail(contract.id, "finance")');
+    expect(matrix).toMatch(/icon=\{FileText\}[\s\S]{0,240}printById\(contract.id\)/);
     const printHandler = source.slice(
       source.indexOf("const printById ="),
       source.indexOf("const statBlocks:"),

@@ -980,6 +980,12 @@ export function OperatingAssetDetail({
                 ))}
               </ul>
             ) : null}
+            {asset.confirmationBasis || asset.correctionBasis ? (
+              <p className={styles.source}>
+                {zh ? "历史核实依据" : "Références de validation historique"} ·{" "}
+                {[asset.confirmationBasis, asset.correctionBasis].filter(Boolean).join(" / ")}
+              </p>
+            ) : null}
             {asset.sourceRefs.length ? (
               <ul className={styles.assetSources}>
                 {asset.sourceRefs.map((source) => (

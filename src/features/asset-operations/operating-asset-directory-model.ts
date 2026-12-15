@@ -1,4 +1,6 @@
 import type { CurrencyCode } from "@/types/domain";
+import { confirmedImport, legacyAssetCorrection, correctedDescription } from "./legacy-evidence";
+export { isConfirmedExcelSource } from "./legacy-evidence";
 import type { OwnerSettlement } from "./owner-settlement-model";
 import {
   summarizeOwnerRentAccount,
@@ -100,6 +102,8 @@ export interface OperatingAssetLeaseGroup {
 }
 
 export interface OperatingAssetDirectoryAsset extends AssetOperationAsset {
+  confirmationBasis?: string;
+  correctionBasis?: string;
   category: OperatingAssetCategory;
   displayName: string;
   displayGroup: string;
@@ -116,6 +120,7 @@ type EntryWithBooking = AssetOperationEntry & { bookedAmountXof?: number | null 
 export type OperatingAssetEntryStatus = "pending" | "verified" | "voided";
 
 export interface OperatingAssetDirectoryEntry extends AssetOperationEntry {
+  confirmationBasis?: string;
   status: OperatingAssetEntryStatus;
   bookedAmountXof: number | null;
   billingMemberAssetId?: string;
@@ -142,24 +147,10 @@ export interface OperatingAssetDirectoryOptions {
   today?: string;
 }
 
-const GUOJI_SOURCE_KEY = "warehouse:guoji";
-const GUOJI_OLD_CLASSIFICATION = "用户于2026-11-09确认独立仓库";
-const GUOJI_CORRECTION = "用户更正为土地";
 const catalogGroupLabels = new Map([
   ["old_warehouse", "老仓库"],
   ["new_warehouse", "新仓库"],
 ]);
-const rentCutoffWorkbookSource =
-  "sha256:e3ed7762344e6e731633bd753702308c51c6a4d24559ee520065ab947d9b16c6|file:公寓、仓库租金截止日期等.xlsx|sheet:";
-// The user's confirmation covers the two workbook revisions used for the SACSI intake.
-const confirmedExcelSources = [
-  "sha256:8e3b00f2bf83047118f3614e99cdb58b3d2d09538dcb3c602421153443e03164|file:出租公寓及仓库明细.xlsx|sheet:",
-  rentCutoffWorkbookSource,
-];
-
-export function isConfirmedExcelSource(ref: string | null | undefined) {
-  return !!ref && confirmedExcelSources.some((source) => ref.startsWith(source));
-}
 
 const categoryRules: readonly [OperatingAssetCategory, RegExp][] = [
   ["land", /土地|地块|地塊|用地|\b(?:land|terrain)\b/],
@@ -178,15 +169,9 @@ function hintedCategory(label: string) {
   return categoryRules.find(([, pattern]) => pattern.test(normalized))?.[0];
 }
 
-function isGuojiLand(asset: AssetOperationAsset, sacsiProjectId?: string) {
-  return (
-    !!sacsiProjectId && asset.projectId === sacsiProjectId && asset.sourceKey === GUOJI_SOURCE_KEY
-  );
-}
-
 function recordedRent(
   asset: AssetOperationAsset,
-  guojiLand: boolean,
+  correction: ReturnType<typeof legacyAssetCorrection>,
   evidence: OperatingAssetLeaseEvidence | null,
   today?: string,
 ): OperatingAssetDirectoryAsset["referenceRent"] {
@@ -205,9 +190,8 @@ function recordedRent(
   if (asset.monthlyRentNative !== null && asset.rentCurrency !== null) {
     return { amountNative: asset.monthlyRentNative, currency: asset.rentCurrency, period: "month" };
   }
-  // B77 states the quarterly rent. F77, the monthly rent cell, is blank.
-  if (guojiLand && asset.sourceRefs.includes(`${rentCutoffWorkbookSource}老仓库等|range:A77:G77`)) {
-    return { amountNative: 25_000_000, currency: "XOF", period: "quarter" };
+  if (correction?.reference && asset.sourceRefs.includes(correction.reference.requiredSource)) {
+    return { ...correction.reference.rent };
   }
   return null;
 }
@@ -216,13 +200,8 @@ export function classifyOperatingAsset(
   asset: AssetOperationAsset,
   sacsiProjectId?: string,
 ): OperatingAssetCategory {
-  if (isGuojiLand(asset, sacsiProjectId)) return "land";
-  if (
-    sacsiProjectId &&
-    asset.projectId === sacsiProjectId &&
-    asset.sourceKey === "legacy_company:office"
-  )
-    return "commercial";
+  const correction = legacyAssetCorrection(asset, sacsiProjectId);
+  if (correction) return correction.category;
   return (
     hintedCategory(asset.group) ??
     hintedCategory(asset.name) ??
@@ -288,27 +267,27 @@ export function buildOperatingAssetDirectory(
         asset.projectId === snapshot.projectId && (includeCanonical || asset.unitId === null),
     )
     .map((asset) => {
-      const guojiLand = isGuojiLand(asset, sacsiProjectId);
+      const correction = legacyAssetCorrection(asset, sacsiProjectId);
+      const source = confirmExcel ? asset.sourceRefs.map(confirmedImport).find(Boolean) : undefined;
       const candidate =
         confirmExcel && asset.sourceKey ? leaseEvidence?.[asset.sourceKey] : undefined;
       const evidence =
         candidate && asset.sourceRefs.includes(candidate.assetSourceRef) ? candidate : null;
       return {
         ...asset,
-        verification:
-          confirmExcel && asset.sourceRefs.some(isConfirmedExcelSource)
-            ? ("verified" as const)
-            : asset.verification,
+        verification: source ? ("verified" as const) : asset.verification,
+        ...(source ? { confirmationBasis: source.id } : {}),
+        ...(correction ? { correctionBasis: correction.id } : {}),
         category: classifyOperatingAsset(asset, sacsiProjectId),
-        displayName: guojiLand ? "国基土地" : asset.name,
-        displayGroup: guojiLand ? "土地" : (catalogGroupLabels.get(asset.group) ?? asset.group),
-        referenceRent: recordedRent(asset, guojiLand, evidence, today),
+        displayName: correction?.label ?? asset.name,
+        displayGroup: correction?.group ?? catalogGroupLabels.get(asset.group) ?? asset.group,
+        referenceRent: recordedRent(asset, correction, evidence, today),
         leaseEvidence: evidence,
-        sourceRefs: guojiLand
+        sourceRefs: correction?.priorLabel
           ? [
               ...new Set([
-                ...asset.sourceRefs.filter((ref) => !ref.startsWith(GUOJI_OLD_CLASSIFICATION)),
-                GUOJI_CORRECTION,
+                ...asset.sourceRefs.filter((ref) => !ref.startsWith(correction.priorLabel!)),
+                correction.reason,
               ]),
             ]
           : asset.sourceRefs,
@@ -318,10 +297,10 @@ export function buildOperatingAssetDirectory(
   const entries = scopedEntries(assetMap, snapshot.entries)
     .map((entry) => {
       const asset = assetMap.get(entry.assetId)!;
-      const confirmedEntry =
-        confirmExcel && !entry.voidedAt && isConfirmedExcelSource(entry.sourceRef)
-          ? { ...entry, verification: "verified" as const }
-          : entry;
+      const source = confirmExcel && !entry.voidedAt ? confirmedImport(entry.sourceRef) : undefined;
+      const confirmedEntry = source
+        ? { ...entry, verification: "verified" as const, confirmationBasis: source.id }
+        : entry;
       return {
         ...confirmedEntry,
         ...(confirmedEntry.verification !== entry.verification
@@ -329,9 +308,7 @@ export function buildOperatingAssetDirectory(
           : {}),
         status: entryStatus(asset, confirmedEntry),
         bookedAmountXof: bookedXof(entry),
-        description: isGuojiLand(asset, sacsiProjectId)
-          ? entry.description.replace(/^原表为国基仓库租金。/, "国基土地租金。")
-          : entry.description,
+        description: correctedDescription(asset, sacsiProjectId, entry.description),
       };
     })
     .sort((a, b) => (b.cashDate ?? "").localeCompare(a.cashDate ?? "") || a.id.localeCompare(b.id));
