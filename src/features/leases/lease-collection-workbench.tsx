@@ -220,9 +220,14 @@ function CollectionContent({
   }
 
   const issueLabels: Record<string, string> = {
+    amount_required: text("请填写本次实际收到的金额。", "Indiquez le montant effectivement reçu."),
+    positive_amount_required: text(
+      "本次实收金额必须大于 0。",
+      "Le montant reçu doit être supérieur à 0.",
+    ),
     invalid_amount: text(
-      "金额格式无效：基础单位最多两位小数，万西法最多六位小数。",
-      "Montant invalide : deux décimales en unité de base, six pour l’unité de 10 000 XOF.",
+      "请核对金额格式，填写有效数字。",
+      "Vérifiez le format du montant et saisissez un nombre valide.",
     ),
     required: text(
       "请补充必填内容，并选择实际收款方式。",
@@ -682,7 +687,8 @@ function CollectionContent({
                     value={draft.amount}
                     onChange={(event) => update("amount", event.target.value)}
                     placeholder="0"
-                    aria-describedby={`${id}-amount-help`}
+                    aria-invalid={issues.some((issue) => issue.field === "amount")}
+                    aria-describedby={`${id}-amount-help${issues.some((issue) => issue.field === "amount") ? ` ${id}-amount-error` : ""}`}
                   />
                   <span>
                     {draft.amountUnit === "wan" ? text("万西法", "× 10 000 XOF") : draft.currency}
@@ -697,6 +703,14 @@ function CollectionContent({
                       "Montant en unité de base, sans conversion implicite.",
                     )}
               </p>
+              {issues.some((issue) => issue.field === "amount") ? (
+                <p id={`${id}-amount-error`} className={styles.errorDetail}>
+                  {issues
+                    .filter((issue) => issue.field === "amount")
+                    .map((issue) => issueLabels[issue.code])
+                    .join(" ")}
+                </p>
+              ) : null}
               <div className={styles.fieldRow}>
                 <label className={styles.field}>
                   <span>{text("实际收款日期", "Date d’encaissement réelle")}</span>

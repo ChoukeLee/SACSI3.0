@@ -253,6 +253,38 @@ describe("independent lease collection workbench", () => {
     expect(record).not.toHaveBeenCalled();
   });
 
+  it.each(["zh", "fr"] as const)(
+    "shows a missing amount without blaming decimal precision in %s",
+    async (locale) => {
+      await render({ locale });
+      await submit();
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+        locale === "zh" ? "请填写本次实际收到的金额。" : "Indiquez le montant effectivement reçu.",
+      );
+      expect(host.querySelector('[role="alert"]')?.textContent).not.toMatch(/小数|décimal/);
+      expect(amountInput().getAttribute("aria-invalid")).toBe("true");
+      expect(host.querySelector('[id$="-amount-error"]')?.textContent).toContain(
+        locale === "zh" ? "请填写" : "Indiquez",
+      );
+      await fill(amountInput(), "600000");
+      expect(amountInput().getAttribute("aria-invalid")).toBe("false");
+      expect(host.querySelector('[id$="-amount-error"]')).toBeNull();
+      expect(record).not.toHaveBeenCalled();
+    },
+  );
+
+  it("explains zero separately and accepts a valid whole-number cash receipt", async () => {
+    await render();
+    await fill(amountInput(), "0");
+    await submit();
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("本次实收金额必须大于 0。");
+    expect(record).not.toHaveBeenCalled();
+    await validDraft();
+    await submit();
+    expect(record).toHaveBeenCalledOnce();
+    expect(record.mock.calls[0][0].amount).toBe(600000);
+  });
+
   it("allows preview editing but blocks all write paths before the collection service is ready", async () => {
     await render({ writeReady: false });
     expect(host.textContent).toContain("当前收款服务尚未启用，本页可预览核对，不能提交入账。");

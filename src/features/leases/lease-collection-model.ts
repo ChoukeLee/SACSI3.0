@@ -359,7 +359,9 @@ export function buildLeaseCollectionSubmission(
   if (draft.amountUnit === "wan" && draft.currency !== "XOF") add("amountUnit", "unsupported_unit");
   const amount = parseCollectionMoney(draft.amount, draft.amountUnit);
   const totalMinor = amount === null ? null : moneyMinor(amount);
-  if (totalMinor === null || totalMinor <= 0) add("amount", "invalid_amount");
+  if (!draft.amount.trim()) add("amount", "amount_required");
+  else if (totalMinor === null) add("amount", "invalid_amount");
+  else if (totalMinor <= 0) add("amount", "positive_amount_required");
   if (!realDate(draft.paymentDate) || !realDate(today)) add("paymentDate", "invalid_date");
   else if (draft.paymentDate > today) add("paymentDate", "future_date");
   if (!paymentMethods.has(draft.paymentMethod)) add("paymentMethod", "required");

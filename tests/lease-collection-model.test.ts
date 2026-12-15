@@ -469,7 +469,16 @@ describe("reviewable collection submission", () => {
     expect(codes({ allocations: { rent: "0" } })).toContain("allocations.rent:invalid_amount");
   });
 
-  it.each(["", "0", "-1", "NaN", "1e5", "100.001", "1000000000000"])(
+  it.each(["", "   "])("identifies a missing received amount: %j", (amount) => {
+    expect(codes({ amount })).toContain("amount:amount_required");
+    expect(codes({ amount })).not.toContain("amount:invalid_amount");
+  });
+
+  it("identifies zero as a nonpositive received amount", () => {
+    expect(codes({ amount: "0" })).toContain("amount:positive_amount_required");
+  });
+
+  it.each(["-1", "NaN", "1e5", "100.001", "1000000000000"])(
     "rejects invalid total %s",
     (amount) => {
       expect(codes({ amount })).toContain("amount:invalid_amount");
