@@ -365,6 +365,10 @@
     {
       "file": "20261215084500_cimac_shop_scope_policy.sql",
       "sha256": "3acffa069e3627fcd35ba108b6fdbe525b9d52aab1188f6265823830adb5d4d8"
+    },
+    {
+      "file": "20261215152555_missing_rent_periods_partial_collection.sql",
+      "sha256": "20280b1f0303b94b6338db8d0bddd4f88baf43e6de506eee2b3ebb056e15e6c1"
     }
   ],
   "excluded": [
