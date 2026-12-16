@@ -1,11 +1,11 @@
 # SACSI 开发与发布流程
 
-更新时间：2026-09-07
+2026-12-16 更新。见 [数据库直办](DATABASE_DIRECT.md) 与 [RPC 索引](DIRECT_RPC_CATALOG.md)。
 
 ## 分支与提交
 
 - 生产基线：`main`。
-- 功能分支：`feat/<name>`、`fix/<name>`、`chore/<name>`。
+- Codex 开发分支使用 `codex/<name>`。
 - 提交前同步远端并确认没有覆盖其他人的未合并修改。
 - 提交信息使用 `feat:`、`fix:`、`refactor:`、`docs:`、`test:` 或 `chore:`。
 
@@ -20,10 +20,10 @@ npm run dev
 代码完成后按顺序执行：
 
 ```bash
-npm run check:daily-rental-rules
-npm run typecheck
+npm run validate
+npm run check:built-access
 npm test
-npm run build
+npm run test:operator-concurrency
 git diff --check
 ```
 
@@ -35,7 +35,10 @@ git diff --check
 
 1. `npm ci`
 2. `npm run validate`
-3. `npm test`
+3. `npm run check:built-access`
+4. `npm test`
+
+独立 PostgreSQL 回归任务执行 `npm ci` 与 `npm run test:operator-concurrency`，覆盖从空库重建和数据库事务。
 
 CI 使用占位环境变量，不连接生产数据库。
 
@@ -43,7 +46,7 @@ CI 使用占位环境变量，不连接生产数据库。
 
 ## Vercel
 
-Vercel 已通过 GitHub 集成监听 `main`。成功推送后会自动创建 Production deployment。发布完成必须核对 deployment 对应的 Git SHA，而不是只看本地构建成功。
+Vercel 已通过 GitHub 集成监听 `main`。推送后检查生产部署是否已触发。发布完成必须核对 deployment 对应的 Git SHA，而不是只看本地构建成功。
 
 Vercel 需要配置：
 
@@ -57,7 +60,7 @@ Vercel 需要配置：
 
 - 数据库迁移与应用部署分开管理。
 - 新迁移必须先备份，并审阅表授权、RLS、函数执行权限和回滚行为。
-- 页面和 AI 写操作复用业务动作/原子 RPC，不直接拼接 SQL。
+- 网页经服务端业务逻辑处理。Codex 使用本人 Supabase SDK 会话直调受控 RPC，禁止共享服务端密钥。
 - 生产数据有歧义时停止自动修复，保留原记录并进入人工核对。
 
 ## 发布后冒烟
@@ -67,7 +70,7 @@ Vercel 需要配置：
 - 管理首页和房源页。
 - 日租查询、入住、退房与保洁。
 - 长租/出售台账和财务汇总。
-- AI L0 查询与保洁草稿。
+- 只读确认旧 `/api/operator/**` 已返回 410，匿名个人待办返回 401，员工仅能查看本人待办。
 - 审计日志中能看到真实操作账号。
 
-完整清单见 `docs/PRODUCTION_CHECKLIST.md`。
+生产环境只读验收，提交及冲突验证使用隔离库。完整清单见 [生产发布检查](PRODUCTION_CHECKLIST.md)。

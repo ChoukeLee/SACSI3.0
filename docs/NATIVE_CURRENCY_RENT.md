@@ -15,8 +15,8 @@
 
 现阶段原币合同创建、续签、排期与退租不是通用多币种自助流程；错误的西法写入由数据库约束和币种检查拒绝。不能将这项租金支持描述为全币种总账或汇兑损益系统。
 
-## Codex 原币收款直办（0.7.0）
+## 原币收款直办
 
-新增独立 `query_native_collection_position`、`execute_native_collection` 和 `native_collection_status`。仅对 USD/CNY 原币长租租金的明确既有应收核销；XOF 组合收款工具保持原协议。默认不推进已缴至，不创建下一期应收，不变更合同币种。真实登录者写入审计，实际收款人必须另有明确依据，不能用登录账号代填。
+使用本人 Supabase SDK 会话。明确核销已有同币种应收时，使用 `lease_collection_rpc` 并按原请求号调用 `lease_collection_receipt_read_rpc`，核对合同、原币、金额、核销、流水和本人审计。默认不推进已缴至，不新建下期应收。已明确覆盖日期且符合足额条件的专用场景可用 `record_native_lease_rent_rpc`。
 
-准备、执行和结果回查均保持金额原币、汇率空值及 XOF 估值槽为零。金额以最多两位小数的十进制字符串传输，JS 使用整数分、数据库使用 numeric 做精确加总。断网或响应不完整时保留原请求号，只查结果，不自动重放。范围、接口及上线顺序见 [原币收款直办](OPERATOR_NATIVE_COLLECTION.md)。本地通过不代表生产迁移、部署及本机连接器切换已经完成。
+旧收款按原号调用 `find_operator_native_collection`，不伪造旧客户端版本号。断网或响应不完整时先查原号。详见 [数据库直办](DATABASE_DIRECT.md) 与 [RPC 索引](DIRECT_RPC_CATALOG.md)。

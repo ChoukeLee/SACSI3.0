@@ -41,6 +41,7 @@ try {
   assert.equal(login?.status, 200);
   assert.ok((await login.text()).includes('type="password"'));
   const pages = [
+    "/operator",
     "/management",
     "/leases",
     "/sales",
@@ -63,11 +64,78 @@ try {
       await response.body?.cancel();
     }
   }
-  const api = await get("/api/operator/v1/capabilities");
-  assert.equal(api.status, 401);
-  assert.match(api.headers.get("cache-control") || "", /no-store/);
-  assert.equal((await api.json()).code, "missing_or_invalid_session");
-  console.log(JSON.stringify({ login: 200, protectedPaths: 2 * pages.length, operator: 401 }));
+  const retiredRoutes = [
+    ["GET", "/api/operator/v1/booking-operations/status"],
+    ["GET", "/api/operator/v1/native-collections/status"],
+    ["GET", "/api/operator/inbox"],
+    ["POST", "/api/operator/v1/actions"],
+    ["POST", "/api/operator/v1/booking-cancellations"],
+    ["GET", "/api/operator/v1/booking-cancellations"],
+    [
+      "POST",
+      "/api/operator/v1/booking-operations/confirmations/11111111-1111-4111-8111-111111111111",
+    ],
+    ["POST", "/api/operator/v1/booking-operations/drafts"],
+    ["POST", "/api/operator/v1/booking-operations/execute"],
+    ["POST", "/api/operator/v1/booking-operations/options"],
+    ["POST", "/api/operator/v1/booking-operations/prepare"],
+    ["POST", "/api/operator/v1/booking-operations/preview"],
+    ["POST", "/api/operator/v1/bookings/confirmations/11111111-1111-4111-8111-111111111111"],
+    ["POST", "/api/operator/v1/bookings/drafts"],
+    ["POST", "/api/operator/v1/bookings/execute"],
+    ["POST", "/api/operator/v1/bookings/plan"],
+    ["POST", "/api/operator/v1/bookings/prepare"],
+    ["POST", "/api/operator/v1/bookings/search"],
+    ["GET", "/api/operator/v1/bookings/status"],
+    ["GET", "/api/operator/v1/capabilities"],
+    ["POST", "/api/operator/v1/cimac-apartment-reservations/execute"],
+    ["POST", "/api/operator/v1/cimac-apartment-reservations/query"],
+    ["GET", "/api/operator/v1/cimac-apartment-reservations/status"],
+    ["POST", "/api/operator/v1/cimac-finance/execute"],
+    ["POST", "/api/operator/v1/cimac-finance/prepare"],
+    ["POST", "/api/operator/v1/cimac-finance/query"],
+    ["GET", "/api/operator/v1/cimac-finance/status"],
+    ["POST", "/api/operator/v1/cimac-maintenance/execute"],
+    ["POST", "/api/operator/v1/cimac-maintenance/prepare"],
+    ["POST", "/api/operator/v1/cimac-maintenance/query"],
+    ["GET", "/api/operator/v1/cimac-maintenance/status"],
+    ["POST", "/api/operator/v1/collections/11111111-1111-4111-8111-111111111111"],
+    ["POST", "/api/operator/v1/collections/drafts"],
+    ["POST", "/api/operator/v1/collections/execute"],
+    ["POST", "/api/operator/v1/collections/prepare"],
+    ["POST", "/api/operator/v1/collections/query"],
+    ["GET", "/api/operator/v1/collections/status"],
+    ["POST", "/api/operator/v1/confirmations/11111111-1111-4111-8111-111111111111"],
+    ["POST", "/api/operator/v1/confirmations/drafts"],
+    ["POST", "/api/operator/v1/confirmations/execute"],
+    ["POST", "/api/operator/v1/confirmations/prepare"],
+    ["GET", "/api/operator/v1/confirmations/status"],
+    ["POST", "/api/operator/v1/native-collections/execute"],
+    ["POST", "/api/operator/v1/native-collections/prepare"],
+    ["POST", "/api/operator/v1/native-collections/query"],
+  ];
+  for (const [method, path] of retiredRoutes) {
+    const r = await fetch(base + path, {
+      method,
+      redirect: "manual",
+      headers: { Authorization: "Bearer synthetic-retired-client" },
+      signal: AbortSignal.timeout(8000),
+    });
+    assert.equal(r.status, 410);
+    assert.match(r.headers.get("cache-control") || "", /no-store/);
+    assert.equal((await r.json()).code, "operator_retired");
+  }
+  const inbox = await get("/api/tasks");
+  assert.equal(inbox.status, 401);
+  console.log(
+    JSON.stringify({
+      login: 200,
+      protectedPaths: 2 * pages.length,
+      retired: 410,
+      endpoints: retiredRoutes.length,
+      inbox: 401,
+    }),
+  );
 } finally {
   if (app.exitCode === null) app.kill();
   await stopped;

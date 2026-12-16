@@ -365,6 +365,18 @@
     {
       "file": "20261215084500_cimac_shop_scope_policy.sql",
       "sha256": "3acffa069e3627fcd35ba108b6fdbe525b9d52aab1188f6265823830adb5d4d8"
+    },
+    {
+      "file": "20261216171052_daily_checkout_web_audit.sql",
+      "sha256": "21b15cab50cd4709f1549802755b5515fadffef531301a11bd3c3ce12c40446c"
+    },
+    {
+      "file": "20261216171835_monthly_rent_rpc_v2.sql",
+      "sha256": "2c3028acae85cfda5628625ed173d7e91df2419c332f13d848b70beb8450dc8b"
+    },
+    {
+      "file": "20261216172117_retire_client_capability_discovery.sql",
+      "sha256": "ee119b49d20447a766fce86e26dc6a5643a2bfd29ca7d6ca826da1f05304fbed"
     }
   ],
   "excluded": [

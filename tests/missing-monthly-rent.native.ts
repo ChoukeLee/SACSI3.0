@@ -1,3 +1,4 @@
+import { verifyMissingMonthlyRent } from "./helpers/missing-monthly-rent-evidence";
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { beforeAll, afterAll, it, expect } from "vitest";
@@ -68,8 +69,9 @@ async function seed(role = "admin", restricted = false) {
   return f;
 }
 async function review(contract: string, client = db) {
-  return (await client.query("select public.missing_rent_collection_review_rpc($1) v", [contract]))
-    .rows[0].v;
+  return (
+    await client.query("select public.missing_rent_collection_review_v2_rpc($1) v", [contract])
+  ).rows[0].v;
 }
 async function payload(f: Awaited<ReturnType<typeof seed>>) {
   return {
@@ -86,7 +88,7 @@ async function payload(f: Awaited<ReturnType<typeof seed>>) {
 }
 async function execute(contract: string, input: unknown, id = randomUUID(), client = db) {
   return (
-    await client.query("select public.collect_missing_monthly_rent_rpc($1,$2,$3) v", [
+    await client.query("select public.collect_missing_monthly_rent_v2_rpc($1,$2,$3) v", [
       contract,
       input,
       id,
@@ -94,7 +96,7 @@ async function execute(contract: string, input: unknown, id = randomUUID(), clie
   ).rows[0].v;
 }
 async function status(id: string, client = db) {
-  return (await client.query("select public.missing_rent_collection_status_rpc($1) v", [id]))
+  return (await client.query("select public.missing_rent_collection_status_v2_rpc($1) v", [id]))
     .rows[0].v;
 }
 
@@ -115,6 +117,16 @@ it("atomically creates and settles only the explicit missing month, preserving o
     periodEnd: "2026-10-31",
   });
   const s = await status(id);
+  const { expectedToken, ...facts } = input;
+  expect(expectedToken).toBeTruthy();
+  expect(
+    verifyMissingMonthlyRent(
+      s,
+      { requestId: id, contractId: f.contract, ...facts },
+      input,
+      f.actor,
+    ),
+  ).toMatchObject({ verified: true, paymentId: s.currentPayments[0].id, amountXof: 700000 });
   expect(s.currentReceivable).toMatchObject({
     status: "paid",
     amount_xof: 700000,
@@ -275,4 +287,31 @@ it("serializes concurrent requests for the same missing period", async () => {
   expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
   expect((await review(f.contract)).payments).toHaveLength(1);
   await other.end();
+});
+
+it("removes every old public entry point and retains authenticated-only execution on v2", async () => {
+  await owner();
+  const names = [
+    "missing_rent_collection_review_rpc",
+    "collect_missing_monthly_rent_rpc",
+    "missing_rent_collection_status_rpc",
+  ];
+  const old = await db.query(
+    `select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+     where (n.nspname='public' and p.proname=any($1::text[]))
+        or (n.nspname in ('public','private') and p.prosrc ~ $2)`,
+    [names, names.join("|")],
+  );
+  expect(old.rows).toEqual([]);
+  const current = await db.query(
+    `select has_function_privilege('authenticated',p.oid,'execute') allowed,
+            has_function_privilege('anon',p.oid,'execute') anon,
+            has_function_privilege('service_role',p.oid,'execute') service
+     from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+     where n.nspname='public' and p.proname=any($1::text[])`,
+    [names.map((name) => name.replace(/_rpc$/, "_v2_rpc"))],
+  );
+  expect(current.rows).toHaveLength(3);
+  for (const acl of current.rows)
+    expect(acl).toEqual({ allowed: true, anon: false, service: false });
 });

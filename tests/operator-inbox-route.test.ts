@@ -5,7 +5,7 @@ vi.mock("@/lib/auth", () => ({ getCurrentUser: mocks.auth }));
 vi.mock("@/features/business-actions/operator-inbox-read", () => ({
   readOperatorInbox: mocks.read,
 }));
-import { GET } from "@/app/api/operator/inbox/route";
+import { GET } from "@/app/api/tasks/route";
 beforeEach(() => {
   mocks.auth.mockReset();
   mocks.read.mockReset();
@@ -14,23 +14,21 @@ beforeEach(() => {
 });
 it("requires a real browser login before reading the private inbox", async () => {
   mocks.auth.mockResolvedValue(null);
-  const response = await GET(new NextRequest("https://test.invalid/api/operator/inbox"));
+  const response = await GET(new NextRequest("https://test.invalid/api/tasks"));
   expect(response.status).toBe(401);
   expect(mocks.read).not.toHaveBeenCalled();
 });
 it.each(["actorId=other", "page=1&page=2", "search=%25", "dateFrom=2026-02-30"])(
   "rejects invalid or identity expanding query %s",
   async (query) => {
-    const response = await GET(new NextRequest(`https://test.invalid/api/operator/inbox?${query}`));
+    const response = await GET(new NextRequest(`https://test.invalid/api/tasks?${query}`));
     expect(response.status).toBe(400);
     expect(mocks.read).not.toHaveBeenCalled();
   },
 );
 it("sends only validated filters and never exposes an actor selector or write command", async () => {
   const response = await GET(
-    new NextRequest(
-      "https://test.invalid/api/operator/inbox?state=completed&kind=collections&page=2",
-    ),
+    new NextRequest("https://test.invalid/api/tasks?state=completed&kind=collections&page=2"),
   );
   expect(response.status).toBe(200);
   expect(mocks.read).toHaveBeenCalledWith({
@@ -46,7 +44,7 @@ it("sends only validated filters and never exposes an actor selector or write co
 });
 it("returns read failures as503 without a false empty success or sensitive error", async () => {
   mocks.read.mockRejectedValue(new Error("sensitive SQL source"));
-  const response = await GET(new NextRequest("https://test.invalid/api/operator/inbox"));
+  const response = await GET(new NextRequest("https://test.invalid/api/tasks"));
   expect(response.status).toBe(503);
   expect(await response.json()).toEqual({ error: "operator_inbox_unavailable" });
 });

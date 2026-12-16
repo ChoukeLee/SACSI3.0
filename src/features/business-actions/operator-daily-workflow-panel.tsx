@@ -55,7 +55,7 @@ export function DailyWorkflowPanel({
     setState("sending");
     setMessage("");
     try {
-      const r = await fetch(`/api/operator/v1/bookings/confirmations/${id}`, {
+      const r = await fetch(`/api/tasks/daily-workflows/${id}`, {
         method: "POST",
         credentials: "same-origin",
       });

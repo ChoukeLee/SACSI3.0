@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { expect, it } from "vitest";
 import deployed from "../supabase/baselines/deployed-20261215.json";
@@ -8,9 +8,6 @@ import {
   verifiedImports,
   legacyAssetCorrection,
 } from "../src/features/asset-operations/legacy-evidence";
-// @ts-expect-error standalone employee client
-import { instructions, tools } from "../operator-connector/mcp-tools.mjs";
-
 it("pins the November to December release by migration content, including differently stamped files", () => {
   const dir = "supabase/migrations/";
   const files = readdirSync(dir).filter((file) => file.endsWith(".sql"));
@@ -41,15 +38,11 @@ it("keeps the exact reviewed imports separate from new files and unrelated proje
   expect(legacyAssetCorrection(asset)).toBeUndefined();
 });
 
-it("keeps global connector guidance concise and financial exceptions attached to their own tools", () => {
-  expect(instructions.length).toBeLessThan(550);
-  expect(instructions).not.toMatch(/231|电梯|CIMAC|老仓库/);
-  expect(instructions).toContain("verified=true");
-  expect(instructions).toContain("不猜金额");
-  const entries = new Map<string, string>(
-    tools.map((tool: { name: string; description: string }) => [tool.name, tool.description]),
+it("does not ship the retired operator client or publish its build commands", () => {
+  expect(existsSync("operator-connector/mcp-server.mjs")).toBe(false);
+  expect(existsSync("operator-connector/cli.mjs")).toBe(false);
+  const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
+  expect(Object.values(scripts).join(" ")).not.toMatch(
+    /operator-connector|sync-operator-finance|package-(production|local)-operator/,
   );
-  expect(entries.get("execute_cimac_finance")).toContain("受保护铺位");
-  expect(entries.get("execute_native_collection")).toContain("不跨币抵账");
-  expect(entries.get("execute_cimac_apartment_reservations")).toContain("未收款");
 });

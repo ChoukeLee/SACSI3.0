@@ -117,10 +117,10 @@ function component(kind: string, locale: "zh" | "fr", status = "pending") {
   );
 }
 const paths = {
-  confirmation: "/api/operator/v1/confirmations/same-id",
-  collection: "/api/operator/v1/collections/same-id",
-  daily: "/api/operator/v1/bookings/confirmations/same-id",
-  booking: "/api/operator/v1/booking-operations/confirmations/same-id",
+  confirmation: "/api/tasks/confirmations/same-id",
+  collection: "/api/tasks/collections/same-id",
+  daily: "/api/tasks/daily-workflows/same-id",
+  booking: "/api/tasks/booking-operations/same-id",
 };
 it.each(
   Object.keys(paths).flatMap((kind) => (["zh", "fr"] as const).map((locale) => ({ kind, locale }))),

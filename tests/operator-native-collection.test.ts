@@ -5,7 +5,6 @@ import {
   parseNativeSelector,
 } from "@/features/business-actions/operator-native-collection";
 import { verifyNativeCollectionResult } from "@/features/business-actions/operator-native-collection-verification";
-import { buildOperatorProtocolManifest } from "@/features/business-actions/operator-protocol";
 import { nativeIds, nativeRequest, nativeResult } from "./fixtures/native-collection";
 
 describe("exact original currency collection contract", () => {
@@ -94,24 +93,6 @@ describe("exact original currency collection contract", () => {
     });
     expect(() => parseNativeSelector({ contractId: nativeIds.contract, unitNo: "503" })).toThrow();
     expect(() => parseNativeSelector({ buildingCode: "11" })).toThrow();
-  });
-  it("advertises 0.7 only when the installed native workflow is actually available", () => {
-    const user = {
-      id: nativeIds.actor,
-      email: "synthetic@invalid",
-      displayName: "Synthetic",
-      role: "admin" as const,
-    };
-    expect(
-      buildOperatorProtocolManifest({ user, directWorkflows: ["collection"] })
-        .minimumConnectorVersion,
-    ).toBe("0.6.0");
-    const native = buildOperatorProtocolManifest({
-      user,
-      directWorkflows: ["collection", "native_collection"],
-    });
-    expect(native.minimumConnectorVersion).toBe("0.7.0");
-    expect(native.directExecution.workflows).toContain("native_collection");
   });
 });
 

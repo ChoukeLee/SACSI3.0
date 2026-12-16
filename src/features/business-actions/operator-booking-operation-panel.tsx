@@ -1,5 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
+import { formatDailyRentalError } from "@/features/daily-rentals/booking-presentation";
+import type { confirmCheckoutCorrection } from "@/features/daily-rentals/checkout-correction-actions";
 import {
   operatorMethodLabel,
   operatorSourceMessage,
@@ -103,6 +105,7 @@ export function BookingOperationPanel({
   expiresAt,
   status,
   locale = "zh",
+  confirmWebCheckoutAction,
 }: {
   id: string;
   plan: Record<string, unknown>;
@@ -112,6 +115,7 @@ export function BookingOperationPanel({
   expiresAt: string;
   status: string;
   locale?: OperatorLocale;
+  confirmWebCheckoutAction?: typeof confirmCheckoutCorrection;
 }) {
   const text = (zh: string, fr: string) => (locale === "zh" ? zh : fr);
   const busy = useRef(false);
@@ -123,9 +127,13 @@ export function BookingOperationPanel({
     [message, setMessage] = useState("");
   const highRisk = isHighRiskBookingOperation(plan.operation);
   const isCheckoutRevision = plan.operation === "revise_checkout_and_collect";
+  const webCheckout = plan.operation === "correct_checkout" && plan.inputSource === "web";
+  const unavailable =
+    webCheckout && (!confirmWebCheckoutAction || typeof plan.bookingId !== "string");
   async function confirm() {
     if (
       busy.current ||
+      unavailable ||
       !checked ||
       (highRisk && !highRiskChecked) ||
       !["pending", "unknown"].includes(state)
@@ -134,7 +142,35 @@ export function BookingOperationPanel({
     busy.current = true;
     setState("sending");
     try {
-      const r = await fetch(`/api/operator/v1/booking-operations/confirmations/${id}`, {
+      if (webCheckout) {
+        if (!confirmWebCheckoutAction || typeof plan.bookingId !== "string") return;
+        const result = await confirmWebCheckoutAction({
+          confirmationId: id,
+          bookingId: plan.bookingId,
+          requestId,
+          factsChecked: checked,
+          settlementChecked: highRiskChecked,
+        });
+        if (!result.ok) {
+          setState(result.error === "checkoutResultUnknown" ? "unknown" : "blocked");
+          setMessage(formatDailyRentalError(result.error, locale));
+          return;
+        }
+        setState("completed");
+        setMessage(
+          result.previous
+            ? text(
+                "原核对单已执行，本次未重复更正。请查看最新订单。",
+                "Demande déjà exécutée. Aucun doublon. Vérifiez la réservation actuelle.",
+              )
+            : text(
+                "已更正实际退房日期，应收已更新。",
+                "Départ réel corrigé et montant dû mis à jour.",
+              ),
+        );
+        return;
+      }
+      const r = await fetch(`/api/tasks/booking-operations/${id}`, {
         method: "POST",
         credentials: "same-origin",
       });
@@ -180,14 +216,19 @@ export function BookingOperationPanel({
   return (
     <section className="mx-auto max-w-3xl space-y-4 rounded-xl border bg-card p-4 sm:p-6">
       <h1 className="text-xl font-semibold">
-        {locale === "zh"
-          ? bookingOperationLabel(plan.operation)
-          : operationsFr[String(plan.operation)] || "Opération à vérifier"}{" "}
+        {webCheckout
+          ? text("更正已退房日期", "Corriger le départ enregistré")
+          : locale === "zh"
+            ? bookingOperationLabel(plan.operation)
+            : operationsFr[String(plan.operation)] || "Opération à vérifier"}{" "}
         · {text("本人确认", "Confirmation personnelle")}
       </h1>
       <p>
         {text("实际操作账号", "Compte opérateur réel")}：{actor}
       </p>
+      {webCheckout && (
+        <p>{text("来源：SACSI 网页 · 日租", "Source : Site SACSI · Location journalière")}</p>
+      )}
       <p className="whitespace-pre-wrap break-words rounded-lg border p-3">{originalInstruction}</p>
       <dl className="grid gap-3 rounded-lg border p-4 sm:grid-cols-2">
         {Object.entries(fields)
@@ -209,7 +250,16 @@ export function BookingOperationPanel({
             </div>
           ))}
       </dl>
-      <p>{plan.notice ? operatorSourceMessage(String(plan.notice), locale) : ""}</p>
+      <p>
+        {webCheckout
+          ? text(
+              "按原日价重算应收，保留原优惠、收款、房态和保洁记录。",
+              "Le montant dû est recalculé au tarif initial. La remise, les paiements, l’état du logement et le ménage sont conservés.",
+            )
+          : plan.notice
+            ? operatorSourceMessage(String(plan.notice), locale)
+            : ""}
+      </p>
       <p className="break-all text-xs">
         {text("请求号", "Opération")}：{requestId} · {text("有效至", "Valide jusqu’au")} {expiresAt}
         （UTC）
@@ -269,7 +319,10 @@ export function BookingOperationPanel({
             className="rounded-lg bg-primary px-4 py-3 text-primary-foreground disabled:opacity-40"
             onClick={confirm}
             disabled={
-              !checked || (highRisk && !highRiskChecked) || !["pending", "unknown"].includes(state)
+              unavailable ||
+              !checked ||
+              (highRisk && !highRiskChecked) ||
+              !["pending", "unknown"].includes(state)
             }
           >
             {state === "sending"

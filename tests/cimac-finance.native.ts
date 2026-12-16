@@ -236,14 +236,7 @@ async function apply(r: Json) {
     result = await execute(canonical, p.snapshot);
   expect(
     verifyCimacFinanceResult(result, canonical, actor),
-    "HTTP verifier must accept actual PostgreSQL evidence",
-  ).toBe(true);
-  const connectorPath = new URL("../operator-connector/cimac-finance.mjs", import.meta.url).href;
-  const connector = await import(/* @vite-ignore */ connectorPath);
-  expect(connector.normalizeCimacFinanceRequest(r)).toEqual(canonical);
-  expect(
-    connector.verifyCimacFinanceResult(result, canonical, actor),
-    "Connector verifier must accept actual PostgreSQL evidence",
+    "Finance verifier must accept actual PostgreSQL evidence",
   ).toBe(true);
   return result;
 }
