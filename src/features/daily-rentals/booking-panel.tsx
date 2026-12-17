@@ -656,6 +656,7 @@ export function BookingPanel({
                         locale={locale}
                         setActionError={setActionError}
                         totalPaid={totalPaid}
+                        onChanged={refresh}
                       />
                     )}
 

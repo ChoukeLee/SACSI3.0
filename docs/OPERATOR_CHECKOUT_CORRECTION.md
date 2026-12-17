@@ -1,5 +1,7 @@
 # 已退房订单的住期及优惠更正
 
+> **仅供历史审计，旧连接器已退役。** 下文保留原始协议、验收与发布记录。不要执行旧安装、签名、打包、升级、回退或重放命令。所有 `/api/operator/**` 已停用并返回 HTTP 410。当前操作请查看[数据库直办](DATABASE_DIRECT.md) 与 [RPC 索引](DIRECT_RPC_CATALOG.md)。
+
 ## 行为与边界
 
 `execute_booking_operation` 新增 `operation=correct_checkout`。仅限本人 admin、实时 `correct_daily_booking` L3 权限及订单所属项目范围。只处理已退房、固定住期、XOF 且账务一致的订单；缩短已记录的实际住期，保留原入住日与日价。实际退房日必须晚于入住日、不晚于原实际退房日和业务当天。优惠须明确提供非负整数西法金额，允许为零。

@@ -40,7 +40,7 @@ export function OperatorCollectionPanel({
     setState("sending");
     setMessage("");
     try {
-      const response = await fetch(`/api/operator/v1/collections/${id}`, {
+      const response = await fetch(`/api/tasks/collections/${id}`, {
         method: "POST",
         credentials: "same-origin",
       });

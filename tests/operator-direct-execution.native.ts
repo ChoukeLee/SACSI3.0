@@ -1,42 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { createNativePaymentPostgres } from "./helpers/native-payment-postgres";
 import { installApplicationRebuild } from "./helpers/application-rebuild";
-// @ts-expect-error Standalone Node connector distribution has no application TS dependency.
-import { OperatorClient } from "../operator-connector/core.mjs";
+import { parseDailyChangeRequest } from "@/features/business-actions/operator-daily-plan";
+import { parseCollectionRequest } from "@/features/business-actions/operator-batch";
+import { verifyOperatorPaymentEvidence } from "@/features/business-actions/operator-payment-verification";
 
-const { authenticate } = vi.hoisted(() => ({ authenticate: vi.fn() }));
-vi.mock("server-only", () => ({}));
-vi.mock("@/features/business-actions/operator-request-auth", () => ({
-  authenticateOperatorRequest: authenticate,
-}));
-
-import { POST as paymentPreview } from "@/app/api/operator/v1/confirmations/prepare/route";
-import { POST as directPaymentRoute } from "@/app/api/operator/v1/confirmations/execute/route";
-import { GET as capabilitiesRoute } from "@/app/api/operator/v1/capabilities/route";
-import { GET as paymentStatusRoute } from "@/app/api/operator/v1/confirmations/status/route";
-import { collectionPost } from "@/features/business-actions/operator-collection-http";
-import { dailyWorkflowPost } from "@/features/business-actions/operator-daily-workflow-http";
-import { bookingOperationPost } from "@/features/business-actions/operator-booking-operation-http";
-import { executeOperatorDirect } from "@/features/business-actions/operator-direct-execution";
-
+const deployment = "synthetic-native-direct";
 type Workflow = "daily_payment" | "collection" | "daily_workflow" | "booking_operation";
 type Fields = Record<string, unknown>;
 let cluster: Awaited<ReturnType<typeof createNativePaymentPostgres>>;
 let db: Awaited<ReturnType<Awaited<ReturnType<typeof createNativePaymentPostgres>>["connect"]>>;
 let actorId: string;
 let loseCommittedResponse = false;
-let rpcFailures: string[] = [];
 
 const signatures: Record<string, string[]> = {
-  get_my_operator_capabilities: [],
-  can_execute_operator_action: ["p_action_name", "p_risk_level"],
-  operator_daily_payment_protocol_version: [],
-  operator_direct_payment_protocol_version: [],
-  operator_collection_protocol_version: [],
-  daily_workflow_protocol_version: [],
-  booking_operations_protocol_version: [],
   daily_booking_operation_snapshot: ["p_booking_id"],
   daily_record_payment_rpc: [
     "p_booking_id",
@@ -46,7 +25,6 @@ const signatures: Record<string, string[]> = {
     "p_request_id",
     "p_actor",
   ],
-  verify_operator_daily_payment: ["p_booking_id", "p_request_id"],
   create_operator_payment_confirmation: ["p_request", "p_snapshot", "p_expires_at"],
   reprepare_operator_payment_confirmation: [
     "p_previous_id",
@@ -54,7 +32,6 @@ const signatures: Record<string, string[]> = {
     "p_snapshot",
     "p_expires_at",
   ],
-  get_operator_payment_confirmation: ["p_id"],
   confirm_operator_payment: ["p_id"],
   find_operator_payment_confirmation: ["p_request_id"],
   preview_operator_collection: ["p_request"],
@@ -65,9 +42,7 @@ const signatures: Record<string, string[]> = {
     "p_deployment",
     "p_replaces_id",
   ],
-  get_operator_collection: ["p_id"],
   confirm_operator_collection: ["p_id"],
-  find_operator_collection: ["p_request_id"],
   preview_daily_workflow: ["p_request"],
   create_daily_workflow: [
     "p_request",
@@ -76,9 +51,7 @@ const signatures: Record<string, string[]> = {
     "p_deployment",
     "p_replaces_id",
   ],
-  get_daily_workflow: ["p_id"],
   confirm_daily_workflow: ["p_id"],
-  find_daily_workflow: ["p_request_id"],
   operator_booking_operation: [
     "p_mode",
     "p_request",
@@ -101,7 +74,6 @@ async function login() {
 async function rpc(name: string, args: Fields = {}) {
   const order = signatures[name];
   if (!order) {
-    rpcFailures.push(`Unexpected native test RPC ${name}`);
     throw new Error(`Unexpected native test RPC ${name}`);
   }
   let data: unknown;
@@ -121,7 +93,6 @@ async function rpc(name: string, args: Fields = {}) {
       )
     ).rows[0].result;
   } catch (error) {
-    rpcFailures.push(`${name}: ${error instanceof Error ? error.message : "SQL failed"}`);
     return {
       data: null,
       error: { message: error instanceof Error ? error.message : "SQL failed" },
@@ -148,22 +119,9 @@ beforeAll(async () => {
 }, 45000);
 afterAll(async () => {
   await cluster?.close();
-  vi.unstubAllEnvs();
 });
 beforeEach(() => {
   loseCommittedResponse = false;
-  rpcFailures = [];
-  vi.stubEnv("SACSI_OPERATOR_CONFIRMATIONS_ENABLED", "true");
-  vi.stubEnv("SACSI_OPERATOR_DIRECT_EXECUTION_ENABLED", "true");
-  vi.stubEnv("SACSI_OPERATOR_PREVIEW_SECRET", "8".repeat(64));
-  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://native-direct-test.invalid");
-  vi.stubEnv("VERCEL_GIT_COMMIT_SHA", "native-direct-execution");
-  authenticate.mockImplementation(async () => ({
-    authenticated: true,
-    mode: "bearer",
-    user: { id: actorId, role: "admin", displayName: "Synthetic direct operator" },
-    supabase: { rpc },
-  }));
 });
 
 async function owner(sql: string, parameters: unknown[] = []) {
@@ -223,30 +181,111 @@ async function seed(status = "checked_in", currentDeparture = false) {
   return { actor, unit, target, agent, booking, receivable, total, ...dates };
 }
 
-function http(body: unknown) {
-  return new Request("https://native-direct-test.invalid/api/operator/v1/direct-test", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: "Bearer synthetic-test-only" },
-    body: JSON.stringify(body),
-  });
+async function call(name: string, args: Fields) {
+  const { data, error } = await rpc(name, args);
+  if (error) throw new Error(error.message);
+  if (!data || typeof data !== "object" || Array.isArray(data))
+    throw new Error("Expected database result from " + name);
+  return data as Fields;
 }
-async function prepare(workflow: Workflow, request: Fields) {
-  const response =
+
+async function collectionSnapshot(request: Fields) {
+  const { data, error } = await rpc("preview_operator_collection", { p_request: request });
+  if (error) throw new Error(error.message);
+  if (!Array.isArray(data) || !data.length) throw new Error("Expected collection row snapshots");
+  return data;
+}
+
+// Exercise the installed SQL functions, including the same permissions, snapshots
+// and audit metadata that protect pending historical requests.
+async function prepare(workflow: Workflow, raw: Fields) {
+  const { requestId, ...fields } = raw;
+  const request: Fields =
+    workflow === "collection"
+      ? { ...parseCollectionRequest(raw) }
+      : workflow === "daily_workflow"
+        ? { ...parseDailyChangeRequest(fields), requestId }
+        : workflow === "daily_payment"
+          ? { ...raw, input: { receiptNo: null, ...(raw.input as Fields) } }
+          : raw;
+  const snapshot =
     workflow === "daily_payment"
-      ? await paymentPreview(http(request))
+      ? await call("daily_booking_operation_snapshot", {
+          p_booking_id: (request.input as Fields).bookingId,
+        })
       : workflow === "collection"
-        ? await collectionPost(http(request), "prepare")
+        ? await collectionSnapshot(request)
         : workflow === "daily_workflow"
-          ? await dailyWorkflowPost(http(request), "prepare")
-          : await bookingOperationPost(http(request), "prepare");
-  const body = await response.json();
-  expect(response.status, JSON.stringify(body)).toBe(200);
-  expect(body.previewProof).toBeTypeOf("string");
-  return { request, previewProof: body.previewProof as string };
+          ? await call("preview_daily_workflow", { p_request: request })
+          : await call("operator_booking_operation", { p_mode: "preview", p_request: request });
+  return { request, snapshot };
 }
-async function execute(workflow: Workflow, envelope: Fields) {
-  const response = await executeOperatorDirect(http(envelope), workflow);
-  return { status: response.status, body: await response.json() };
+async function execute(
+  workflow: Workflow,
+  {
+    request,
+    snapshot,
+    replacesConfirmationId,
+  }: { request: Fields; snapshot: Fields | unknown[]; replacesConfirmationId?: string },
+) {
+  const args = {
+    p_request: request,
+    p_snapshot: snapshot,
+    p_expires_at: new Date(Date.now() + 300000).toISOString(),
+    p_deployment: deployment,
+  };
+  if (workflow === "daily_payment") {
+    const draft = await call(
+      replacesConfirmationId
+        ? "reprepare_operator_payment_confirmation"
+        : "create_operator_payment_confirmation",
+      {
+        ...args,
+        p_previous_id: replacesConfirmationId,
+        p_request: {
+          ...request,
+          executionChannel: "external_codex",
+          executionAuthorization: "explicit_instruction",
+          confirmationDeployment: deployment,
+        },
+      },
+    );
+    const result = await call("confirm_operator_payment", { p_id: draft.id });
+    const proof = verifyOperatorPaymentEvidence(result.verification, {
+      ...(request.input as {
+        bookingId: string;
+        amountXof: number;
+        paymentDate: string;
+        receiptNo: string | null;
+      }),
+      requestId: request.requestId as string,
+      actorId,
+    });
+    expect(proof).toEqual({ verified: true, issues: [] });
+    return result;
+  }
+  const draft =
+    workflow === "collection"
+      ? await call("create_operator_collection", args)
+      : workflow === "daily_workflow"
+        ? await call("create_daily_workflow", args)
+        : await call("operator_booking_operation", { ...args, p_mode: "create" });
+  const result =
+    workflow === "collection"
+      ? await call("confirm_operator_collection", { p_id: draft.id })
+      : workflow === "daily_workflow"
+        ? await call("confirm_daily_workflow", { p_id: draft.id })
+        : await call("operator_booking_operation", {
+            p_mode: "confirm",
+            p_id: draft.id,
+            p_deployment: deployment,
+          });
+  expect(result).toMatchObject({
+    status: "completed",
+    requestId: request.requestId,
+    verified: true,
+  });
+  return result;
 }
 async function countPayments(bookingId: string) {
   return (await owner("select count(*)::int n from payments where source_id=$1", [bookingId]))
@@ -274,7 +313,7 @@ async function pay(bookingId: string, amount = 20000) {
     .rows[0].id as string;
 }
 
-it("records a single payment through the direct HTTP boundary with native financial and actor evidence", async () => {
+it("records a single payment through PostgreSQL with native financial and actor evidence", async () => {
   const f = await seed();
   const request = {
     protocolVersion: "1.0",
@@ -288,11 +327,9 @@ it("records a single payment through the direct HTTP boundary with native financ
     input: { bookingId: f.booking, amountXof: 10000, paymentDate: f.today },
   };
   const result = await execute("daily_payment", await prepare("daily_payment", request));
-  expect(result.status, `${JSON.stringify(result.body)} ${rpcFailures.join("; ")}`).toBe(200);
-  expect(result.body).toMatchObject({
+  expect(result).toMatchObject({
     status: "completed",
     requestId: request.requestId,
-    verified: true,
   });
   expect(await countPayments(f.booking)).toBe(1);
   const audits = (
@@ -325,7 +362,7 @@ it("replaces a pending natural-language payment under the same request ID and re
       ...initial,
       executionChannel: "external_codex",
       executionAuthorization: "explicit_instruction",
-      confirmationDeployment: `${process.env.NEXT_PUBLIC_SUPABASE_URL}|${process.env.VERCEL_GIT_COMMIT_SHA}`,
+      confirmationDeployment: deployment,
     },
     p_snapshot: snapshot.data,
     p_expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
@@ -341,8 +378,7 @@ it("replaces a pending natural-language payment under the same request ID and re
     ...(await prepare("daily_payment", revised)),
     replacesConfirmationId: originalId,
   });
-  expect(result.status, `${JSON.stringify(result.body)} ${rpcFailures.join("; ")}`).toBe(200);
-  expect(result.body).toMatchObject({ status: "completed", verified: true, requestId });
+  expect(result).toMatchObject({ status: "completed", requestId });
   const current = (
     await owner(
       "select id,request_id,request_data,status from private.operator_payment_confirmations where request_id=$1",
@@ -435,42 +471,12 @@ it("does not let the legacy payment create or reprepare path accept natural lang
   ).toBe(0);
 });
 
-it("runs the distributed connector through actual HTTP handlers and native SQL, then recovers the same natural-language request without another payment", async () => {
+it("reads the same completed natural-language request without submitting another payment", async () => {
   const f = await seed();
-  const origin = "https://native-direct-test.invalid";
-  const authOrigin = "https://native-auth-test.invalid";
-  const calls: string[] = [];
-  const transport = async (url: string, init: RequestInit = {}) => {
-    const request = new Request(url, init);
-    const path = new URL(url).pathname;
-    calls.push(path);
-    if (path === "/api/operator/v1/capabilities") return capabilitiesRoute(request);
-    if (path === "/api/operator/v1/confirmations/status") return paymentStatusRoute(request);
-    if (path === "/api/operator/v1/confirmations/prepare") return paymentPreview(request);
-    if (path === "/api/operator/v1/confirmations/execute") return directPaymentRoute(request);
-    throw new Error(`Unexpected connector transport path ${path}`);
-  };
-  const client = new OperatorClient(
-    {
-      formatVersion: 1,
-      appUrl: origin,
-      supabaseUrl: authOrigin,
-      publishableKey: "sb_publishable_synthetic",
-    },
-    {
-      load: async () => ({
-        userId: f.actor,
-        accessToken: "synthetic-native-session",
-        refreshToken: "synthetic-not-used",
-        expiresAt: Date.now() + 3600000,
-        appUrl: origin,
-        supabaseUrl: authOrigin,
-      }),
-    },
-    transport,
-  );
   const request = {
     requestId: randomUUID(),
+    protocolVersion: "1.0",
+    connectorVersion: "0.6.0",
     actionName: "record_daily_payment",
     scope: "business_data",
     exceptionalBusinessCase: false,
@@ -478,24 +484,14 @@ it("runs the distributed connector through actual HTTP handlers and native SQL, 
     originalInstruction: "Explicit synthetic natural-language receipt instruction",
     input: { bookingId: f.booking, amountXof: 10000, paymentDate: f.today },
   };
-  const first = await client.executePayment(request);
-  expect(first).toMatchObject({
-    status: "completed",
-    verified: true,
-    requestId: request.requestId,
-  });
+  const first = await execute("daily_payment", await prepare("daily_payment", request));
+  expect(first).toMatchObject({ status: "completed", requestId: request.requestId });
   expect(await countPayments(f.booking)).toBe(1);
-  const replay = await client.executePayment(request);
-  expect(replay).toMatchObject({
-    status: "completed_previously",
-    verified: false,
-    requestId: request.requestId,
+  const replay = await call("find_operator_payment_confirmation", {
+    p_request_id: request.requestId,
   });
+  expect(replay).toMatchObject({ status: "completed", requestId: request.requestId });
   expect(await countPayments(f.booking)).toBe(1);
-  expect(calls.filter((path) => path.endsWith("/execute"))).toHaveLength(1);
-  expect(
-    calls.some((path) => path.includes("/drafts") || /\/confirmations\/[0-9a-f-]{36}$/.test(path)),
-  ).toBe(false);
   const audit = (
     await owner(
       "select metadata from audit_logs where action='confirm_operator_payment' and entity_id=$1",
@@ -531,8 +527,7 @@ it("posts a collection batch without a web confirmation while retaining explicit
     ],
   };
   const result = await execute("collection", await prepare("collection", request));
-  expect(result.status, `${JSON.stringify(result.body)} ${rpcFailures.join("; ")}`).toBe(200);
-  expect(result.body).toMatchObject({
+  expect(result).toMatchObject({
     verified: true,
     requestId: request.requestId,
     totalXof: 10000,
@@ -560,8 +555,7 @@ it("atomically extends and collects as one direct business operation", async () 
     paymentMethod: "bank_transfer",
   });
   const result = await execute("daily_workflow", await prepare("daily_workflow", request));
-  expect(result.status, JSON.stringify(result.body)).toBe(200);
-  expect(result.body).toMatchObject({
+  expect(result).toMatchObject({
     verified: true,
     requestId: request.requestId,
     amountXof: 50000,
@@ -589,8 +583,7 @@ it("executes an explicit reversal without deleting the original receipt or chang
     reason: "Explicit synthetic wrong receipt correction",
   });
   const result = await execute("booking_operation", await prepare("booking_operation", request));
-  expect(result.status, JSON.stringify(result.body)).toBe(200);
-  expect(result.body).toMatchObject({ verified: true, requestId: request.requestId });
+  expect(result).toMatchObject({ verified: true, requestId: request.requestId });
   expect(await countPayments(f.booking)).toBe(2);
   expect(
     (
@@ -617,8 +610,7 @@ it("records an explicitly specified actual refund separately from a reversal", a
     reason: "Explicit synthetic actual customer refund",
   });
   const result = await execute("booking_operation", await prepare("booking_operation", request));
-  expect(result.status, JSON.stringify(result.body)).toBe(200);
-  expect(result.body).toMatchObject({ verified: true, requestId: request.requestId });
+  expect(result).toMatchObject({ verified: true, requestId: request.requestId });
   const refund = (
     await owner(
       "select id,amount,request_kind,payment_method,reversal_of_payment_id from payments where request_id=$1",
@@ -652,8 +644,7 @@ it("corrects an explicitly identified historical room error while preserving fin
     reason: "Explicit synthetic originally mistyped room",
   });
   const result = await execute("booking_operation", await prepare("booking_operation", request));
-  expect(result.status, JSON.stringify(result.body)).toBe(200);
-  expect(result.body).toMatchObject({ verified: true, requestId: request.requestId });
+  expect(result).toMatchObject({ verified: true, requestId: request.requestId });
   expect((await owner("select * from payments where id=$1", [paymentId])).rows[0]).toEqual({
     ...before,
     unit_id: f.target,
@@ -667,15 +658,14 @@ it("corrects an explicitly identified historical room error while preserving fin
   ).toEqual({ unit_id: f.target, booking_agent_id: f.agent, status: "checked_in" });
 });
 
-it("stops a stale signed snapshot before cancellation and preserves the original request identity", async () => {
+it("stops a stale snapshot before cancellation and preserves the original request identity", async () => {
   const f = await seed("confirmed");
   const request = operation(f.booking, "cancel", { reason: "Explicit synthetic stale-state test" });
   const envelope = await prepare("booking_operation", request);
   await owner("update daily_bookings set notes='Changed business fact after preview' where id=$1", [
     f.booking,
   ]);
-  const result = await execute("booking_operation", envelope);
-  expect(result.status).toBe(409);
+  await expect(execute("booking_operation", envelope)).rejects.toThrow("operationChanged");
   expect(
     (await owner("select status from daily_bookings where id=$1", [f.booking])).rows[0].status,
   ).toBe("confirmed");
@@ -689,15 +679,16 @@ it("stops a stale signed snapshot before cancellation and preserves the original
   ).toBe(0);
 });
 
-it("rechecks current database grants even when the earlier bearer identity and preview were valid", async () => {
+it("rechecks current database grants even when the earlier database identity and preview were valid", async () => {
   const f = await seed("confirmed");
   const request = operation(f.booking, "cancel", {
     reason: "Explicit synthetic privilege revocation test",
   });
   const envelope = await prepare("booking_operation", request);
   await owner("update user_profiles set role='boss' where id=$1", [f.actor]);
-  const result = await execute("booking_operation", envelope);
-  expect(result.status).toBe(403);
+  await expect(execute("booking_operation", envelope)).rejects.toThrow(
+    /operationForbidden|PermissionDenied/,
+  );
   expect(
     (await owner("select status from daily_bookings where id=$1", [f.booking])).rows[0].status,
   ).toBe("confirmed");
@@ -710,12 +701,9 @@ it("recovers a committed-but-lost response by original identity without executin
   });
   const envelope = await prepare("booking_operation", request);
   loseCommittedResponse = true;
-  const first = await execute("booking_operation", envelope);
-  expect(first.status).toBe(503);
-  expect(first.body).toMatchObject({
-    requestId: request.requestId,
-    retryPolicy: "recheck_same_request_id_only",
-  });
+  await expect(execute("booking_operation", envelope)).rejects.toThrow(
+    "Synthetic response loss after the native transaction committed",
+  );
   const status = await rpc("operator_booking_operation", {
     p_mode: "status",
     p_request: { requestId: request.requestId },
@@ -726,7 +714,11 @@ it("recovers a committed-but-lost response by original identity without executin
     requestId: request.requestId,
     verified: false,
   });
-  await execute("booking_operation", envelope);
+  const retrieved = await call("operator_booking_operation", {
+    p_mode: "status",
+    p_request: { requestId: request.requestId },
+  });
+  expect(retrieved).toEqual(status.data);
   expect(
     (
       await owner(
@@ -738,6 +730,72 @@ it("recovers a committed-but-lost response by original identity without executin
   expect(
     (await owner("select status from daily_bookings where id=$1", [f.booking])).rows[0].status,
   ).toBe("cancelled");
+});
+
+it("binds a checkout revision to the exact parent, receipt facts and screenshot provenance", async () => {
+  const f = await seed("checked_out");
+  const dates = (await owner("select (current_date-9)::text first, (current_date-8)::text revised"))
+    .rows[0];
+  await owner(
+    "update daily_bookings set check_in=current_date-10,check_out=current_date-9,actual_check_out=current_date-7,nightly_price_xof=40000,total_amount_xof=120000,final_amount_xof=120000 where id=$1",
+    [f.booking],
+  );
+  await owner(
+    "update receivables set amount_xof=120000,due_date=current_date-10 where source_id=$1",
+    [f.booking],
+  );
+  await owner("update units set status='available' where id=$1", [f.unit]);
+  await owner(
+    "insert into cleaning_tasks(unit_id,daily_booking_id,is_completed,completed_at) values($1,$2,true,now())",
+    [f.unit, f.booking],
+  );
+  await login();
+  await db.query("select public.daily_record_payment_rpc($1,40000,current_date-10,null,$2,'{}')", [
+    f.booking,
+    randomUUID(),
+  ]);
+  const parent = operation(f.booking, "correct_checkout", {
+    actualCheckOut: dates.first,
+    discountAmountXof: 0,
+    reason: "Synthetic correction to one night",
+    inputSource: "excel_screenshot",
+  });
+  await execute("booking_operation", await prepare("booking_operation", parent));
+  const revision = operation(f.booking, "revise_checkout_and_collect", {
+    correctsRequestId: parent.requestId,
+    actualCheckOut: dates.revised,
+    amountXof: 40000,
+    paymentDate: f.today,
+    paymentMethod: "cash",
+    inputSource: "excel_screenshot",
+    reason: "Explicit two-night correction and second receipt of 40000",
+  });
+  const prepared = await prepare("booking_operation", revision);
+  for (const change of [
+    { correctsRequestId: randomUUID() },
+    { amountXof: 10000 },
+    { paymentMethod: "bank_transfer" },
+    { inputSource: "natural_language" },
+  ]) {
+    await expect(
+      execute("booking_operation", { ...prepared, request: { ...revision, ...change } }),
+    ).rejects.toThrow(/operation/);
+    expect(await countPayments(f.booking)).toBe(1);
+  }
+  const result = await execute("booking_operation", prepared);
+  expect(result).toMatchObject({
+    correctsRequestId: parent.requestId,
+    amountXof: 40000,
+    requestId: revision.requestId,
+  });
+  expect(await countPayments(f.booking)).toBe(2);
+  const saved = (
+    await owner(
+      "select request_data from private.operator_booking_operations where request_id=$1",
+      [revision.requestId],
+    )
+  ).rows;
+  expect(saved).toEqual([{ request_data: revision }]);
 });
 
 it("upgrades an existing pending web payment without changing its facts, audit channel or function grants", async () => {

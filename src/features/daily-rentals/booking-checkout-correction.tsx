@@ -1,5 +1,4 @@
 import { useState, useRef } from "react";
-import { useRouter } from "next/navigation";
 import type { Locale } from "@/lib/i18n";
 import { formatXof } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -10,19 +9,23 @@ import { addDays, formatDailyRentalError } from "./booking-presentation";
 import { businessDate } from "./receipt-analysis-query";
 import { checkoutQuote } from "./booking-panel-model";
 import { inputClass, labelClass } from "./booking-panel-fields";
+import { prepareCheckoutCorrection } from "./checkout-correction-actions";
+import { CheckoutCorrectionReview, type CheckoutReview } from "./checkout-correction-review";
 
 export function BookingCheckoutCorrection({
   booking,
   locale,
   setActionError,
   totalPaid,
+  onChanged,
 }: {
   booking: DailyBookingRow;
   locale: Locale;
   setActionError: (message: string) => void;
   totalPaid: number;
+  onChanged: () => void;
 }) {
-  const router = useRouter();
+  const [review, setReview] = useState<CheckoutReview | null>(null);
   const formatError = (message?: string | null) => formatDailyRentalError(message, locale);
   const [checkoutCorrectionDate, setCheckoutCorrectionDate] = useState(
     booking?.actual_check_out ?? booking?.check_out ?? "",
@@ -38,18 +41,17 @@ export function BookingCheckoutCorrection({
   );
   const checkoutCorrectionReasonLength = Array.from(checkoutCorrectionReason.trim()).length;
   const handlePrepareCheckoutCorrection = async () => {
-    if (!booking || !checkoutCorrectionDate || checkoutCorrectionReasonLength < 5) return;
+    if (!booking.actual_check_out || !checkoutCorrectionDate || checkoutCorrectionReasonLength < 5)
+      return;
     setCheckoutCorrectionPreparing(true);
     setActionError("");
     try {
       const requestFields = {
-        operation: "correct_checkout",
-        originalInstruction: `更正日租订单实际退房日期为 ${checkoutCorrectionDate}；保留已有收款并按原日价重算应收。`,
         bookingId: booking.id,
+        expectedCheckOut: booking.actual_check_out,
         actualCheckOut: checkoutCorrectionDate,
         discountAmountXof: Number(booking.manual_discount_amount_xof ?? 0),
         reason: checkoutCorrectionReason.trim(),
-        inputSource: "natural_language",
       };
       const signature = JSON.stringify(requestFields);
       if (checkoutCorrectionRequestRef.current?.signature !== signature) {
@@ -59,39 +61,33 @@ export function BookingCheckoutCorrection({
         ...requestFields,
         requestId: checkoutCorrectionRequestRef.current.requestId,
       };
-      const preparedResponse = await fetch("/api/operator/v1/booking-operations/prepare", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(request),
-      });
-      const prepared = await preparedResponse.json();
-      if (!preparedResponse.ok || typeof prepared.previewProof !== "string") {
-        throw new Error(prepared.message ?? prepared.code ?? "operation_unavailable");
+      const prepared = await prepareCheckoutCorrection(request);
+      if (!prepared.ok) {
+        if (prepared.error !== "checkoutUnavailable") checkoutCorrectionRequestRef.current = null;
+        setActionError(formatError(prepared.error));
+        return;
       }
-      const draftResponse = await fetch("/api/operator/v1/booking-operations/drafts", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ request, previewProof: prepared.previewProof }),
-      });
-      const draft = await draftResponse.json();
-      if (
-        !draftResponse.ok ||
-        typeof draft.confirmationPath !== "string" ||
-        !["awaiting_account_confirmation", "completed_previously"].includes(draft.status)
-      ) {
-        throw new Error(draft.message ?? draft.code ?? "operation_unavailable");
-      }
-      router.push(`${locale === "fr" ? "/fr" : ""}${draft.confirmationPath}`);
-    } catch (prepareError) {
-      setActionError(
-        formatError(prepareError instanceof Error ? prepareError.message : "operation_unavailable"),
-      );
+      setReview(prepared.review);
+    } catch {
+      setActionError(formatError("checkoutUnavailable"));
     } finally {
       setCheckoutCorrectionPreparing(false);
     }
   };
+  if (review) {
+    return (
+      <CheckoutCorrectionReview
+        review={review}
+        locale={locale}
+        onChanged={onChanged}
+        onEdit={() => {
+          checkoutCorrectionRequestRef.current = null;
+          setReview(null);
+          setActionError("");
+        }}
+      />
+    );
+  }
   return (
     <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
       <div>
@@ -120,6 +116,7 @@ export function BookingCheckoutCorrection({
             </label>
             <DateInput
               value={checkoutCorrectionDate}
+              disabled={checkoutCorrectionPreparing}
               onChangeValue={setCheckoutCorrectionDate}
               className={inputClass}
               min={addDays(booking.check_in, 1)}
@@ -159,6 +156,7 @@ export function BookingCheckoutCorrection({
             </label>
             <Input
               value={checkoutCorrectionReason}
+              maxLength={1000}
               onChange={(event) => setCheckoutCorrectionReason(event.target.value)}
               disabled={checkoutCorrectionPreparing}
               placeholder={

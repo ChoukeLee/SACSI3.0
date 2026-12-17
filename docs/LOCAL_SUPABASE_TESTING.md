@@ -1,6 +1,8 @@
 # 隔离本地 Supabase 验证
 
-本环境仅服务阶段 2 技术验收，不是员工使用入口，也不代表真实员工试用通过。
+当前本地回归使用 `npm test` 和 `npm run test:operator-concurrency`，从零重建可单独运行 `npm run test:db-rebuild`。在隔离构建环境中执行 `npm run validate` 后运行 `npm run check:built-access`，核对中文、法文受保护入口、旧 API 410 及匿名待办 401。
+
+使用员工本人登录的方式见 [数据库直办](DATABASE_DIRECT.md) 与 [RPC 索引](DIRECT_RPC_CATALOG.md)。以下是 2026 年 9 月的隔离联调记录，保留为历史证据，不能用旧环境运行结果代替当前版本的验收。
 
 ## 隔离约定
 
@@ -58,9 +60,7 @@ node scripts/check-local-payment-flow.mjs
 
 ## 完整应用结构与网页联调（2026-09-16 已推进）
 
-最新结果及命令见 [第二阶段技术验收](OPERATOR_STAGE2_ACCEPTANCE.md)。线上仅只读导出结构；本地已从 20 表日租子集升级到完整应用结构加待发布迁移，并验证独立连接器、真实网页确认和审计。
-
-`node scripts/start-local-operator-web.mjs` 显式只绑定 127.0.0.1:3100，源文件按白名单复制到忽略目录，不复制任何 `.env`，且清除继承的生产/模型/Sentry 凭据。加 `--build` 可做同样隔离的生产构建。每次启动使用当时源码快照，源文件修改后需重新启动。
+当时的 [第二阶段技术验收](OPERATOR_STAGE2_ACCEPTANCE.md) 仅供追溯。旧独立连接器和专用网页启动脚本已经退役。
 
 ## 历史后续门槛与预检记录
 

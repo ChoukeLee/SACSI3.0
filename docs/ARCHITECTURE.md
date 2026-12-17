@@ -1,8 +1,6 @@
 # SACSI 3.0 系统架构
 
-本页记录 2026-10-15 的架构。2026-12-15 对数据库、收支核对、历史例外、页面、首页、连接器和验收流程的变更见 [七阶段核对记录](ARCHITECTURE_20261215.md)。
-
-当前采用按业务域组织的模块化单体，保留既有认证事务、权限及外部录入连接器。本轮在此基础上统一项目经营首页、合同列表、档案、质量核验和统计读模型，不重建日租日历，不把日租当作公司的经营核心。此次修改和验收清单见 [整体界面与读模型更新](PRODUCT_RENEWAL.md)。
+系统按业务域组织为模块化单体。SACSI 和 CIMAC 共享员工账户与数据库事务，分别限定工作区、项目和业务对象。2026-12-16 的改动将外部录入改为员工本人使用 Supabase SDK 直连，保留网页业务功能、历史账务和审计。使用方式见 [数据库直办](DATABASE_DIRECT.md) 与 [RPC 索引](DIRECT_RPC_CATALOG.md)。上一版架构证据见 [七阶段核对记录](ARCHITECTURE_20261215.md)。
 
 [架构整改验收](ARCHITECTURE_EXECUTION.md) 是此前整改的历史记录，其中日期、发布门禁和待核对笔数不应直接当作当前线上状态。代码实现、自动测试、线上发布、员工业务验收是四个独立状态。
 
@@ -21,7 +19,7 @@ Next.js App Router
 ├─ Server Components：鉴权、页面级查询、首屏数据
 ├─ Client Components：筛选、表格、日历、侧栏和确认交互
 ├─ Server Actions / Route Handlers：输入校验和业务入口
-├─ Business Actions：动作目录、风险等级、角色边界和 AI 草稿
+├─ Business Actions：交易校验、风险等级、个人待办及历史证据
 └─ Supabase
    ├─ Auth / RLS
    ├─ PostgreSQL 表与约束
@@ -55,8 +53,9 @@ Next.js App Router
 | `/customers` | `/fr/customers` | 客户档案 |
 | `/finance` | `/fr/finance` | 经营流水和应收；非完整复式总账 |
 | `/reports` | `/fr/reports` | 经营报表 |
-| `/operator` | `/fr/operator` | 外部录入连接器、本人身份确认与操作记录 |
-| `/assistant` | `/fr/assistant` | 退役入口，重定向至连接器页 |
+| `/cimac` | `/fr/cimac` | [建材城独立工作区](CIMAC_WORKSPACE.md)，含客户、合同、资产、公寓与收费 |
+| `/operator` | `/fr/operator` | 个人待办及原有四类确认单的兼容页面 |
+| `/assistant` | `/fr/assistant` | 旧助手入口，重定向至个人待办 |
 | `/settings` | `/fr/settings` | 管理员维护入口 |
 
 `src/middleware.ts` 负责刷新 Supabase 会话并把未登录请求导向 `/login`。真正的授权判断在服务端组件、Server Actions 和数据库策略中完成。
@@ -93,42 +92,40 @@ Next.js App Router
 
 详细定义见 [财务口径规范](finance-metrics-spec.md)。
 
-系统统一以 XOF/FCFA 汇总。外币交易需保存原币金额、币种、确认汇率和最终 XOF 金额；历史交易不得使用当前汇率重新计算。
+XOF 经营合计与 USD、CNY [原币长租](NATIVE_CURRENCY_RENT.md) 分开显示。原币核销保留原币金额和空汇率。确有历史折算的交易保留当时证据及汇率。
 
 日租、长租和出售的关键写入采用请求 ID 防止重复提交。错误收款使用反冲记录，不物理删除历史资金流水。
 
-## 6. AI 接入
+## 6. 业务录入与追溯
 
-主要录入方向是外部工具 + 独立员工连接器，内嵌业务助手的主页面入口已退役。连接器通过 `/api/operator/v1/` 提供受控查询和草稿准备，员工通过本人网页登录确认；客户端不持有数据库管理员密钥。`ai-workbench` 中仍有凭证、草稿与证据链的兼容依赖，不能因为删除了导航入口就整目录删除。经办人、实际收款人和认证操作人不是同一个概念，不能以“经办人叫颖”推导审计身份。
-
-```text
-文字/图片
-  ↓
-意图或凭证提取
-  ↓
-查询真实业务对象并唯一匹配
-  ↓
-生成 Proposed Business Action
-  ↓
-人工确认
-  ↓
-Business Action / 原子 RPC
-  ↓
-重新查询验证 + 审计事件
+```mermaid
+flowchart LR
+  W[员工网页登录] --> S[服务端业务操作]
+  W --> T[个人待办与旧记录]
+  T --> H[同源 Cookie 校验]
+  C[Codex 核对指令和凭证] --> A[本人 Supabase Auth 会话]
+  A --> R[授权的数据库 RPC]
+  S --> R
+  H --> R
+  R --> P[角色、项目和对象校验]
+  P --> D[原子事务及审计]
+  D --> V[按原请求号和业务记录核对]
+  O[旧连接器] --> X[HTTP 410]
 ```
 
-AI 只生成结构化建议，不直接写 SQL。AI 动作继承当前登录用户权限，数据库记录中的 actor 始终是实际用户。所有模型输入应最小化，敏感凭证保存在私有 Storage，并遵循保留期与脱敏流程。
-
-当前动作目录已经定义 L0-L3 风险等级，但传统页面尚未全部通过统一 Gateway；完成这一收敛是继续扩展 AI 写操作前的架构任务。
+- 日租网页使用现有 Server Actions 和数据库事务。已退房日期更正按订单版本预览、锁定、校验和复查，保留原折扣与审计渠道。详见 [日租说明](DAILY_WORKBENCH.md)。
+- Codex 使用个人会话直调已审核的 Supabase RPC。明确指令按权限办理，缺少关键字段、对象不唯一或账务冲突时先核对。不得用共享数据库密码或服务密钥代替员工身份。
+- 所有 `/api/operator/**` 请求返回 410。旧个人待办页面仍可查询本人记录。网页通过 `GET /api/tasks` 读取，符合本人、版本、期限和快照条件的已有单据通过 `POST /api/tasks/[kind]/[id]` 办理。拒绝携带 Authorization 的请求，确认另校验同源。过期、跨部署或结果未知时用原号查证。
+- 客户、经办人、实际收款人和认证操作人分别登记。保留旧协议请求、审核日志、历史凭证及其来源。内嵌助手入口维持退役，已有业务数据和证据依赖继续保留。
 
 ## 7. 部署
 
 - GitHub `main` 是生产基线。
 - GitHub Actions 运行 ESLint、渐进格式检查、静态业务规则、类型检查、生产构建和普通测试；独立任务运行原生 PostgreSQL 回归。
 - 推送 GitHub 不等于部署完成。Vercel Git 集成能触发时等待其结果；不能触发时按授权的发布流程部署，并核对生产环境的具体提交及 Ready 状态。
-- Supabase 迁移独立于 Vercel 部署；先备份、以兼容扩展方式应用、核验数据库，再发布依赖新结构的应用。读模型上线也必须核验函数权限、RLS、执行计划和原生 PostgreSQL 回归。
+- Supabase 迁移独立于 Vercel 部署；先备份并核验数据库，再发布依赖新结构的应用。缺月收款旧函数已改名，切换前暂停相应写入，切换后使用 [v2 入口](MISSING_MONTHLY_RENT_COLLECTION.md)。读模型上线也必须核验函数权限、RLS、执行计划和原生 PostgreSQL 回归。
 - Sentry 在配置 DSN 后采集浏览器、服务端和 Edge 错误。
 
 Docker 仅用于本机隔离 Supabase/Auth 集成环境，不在员工日常录入链路中。`npm run test:db-rebuild` 使用一次性原生 PostgreSQL 验证应用结构基线和审核增量，不需要 Docker，也不会读取 `.env.local`。它不是完整生产灾备恢复；Auth/Storage、密钥和业务数据需要另外的备份与恢复演练。
 
-本轮证据与已知债务见 [工程化验收](ENGINEERING_REFACTOR.md)，后续维护见 [发布与交接](ENGINEERING_HANDOFF.md)。
+历史证据与当时的已知债务见 [工程化验收](ENGINEERING_REFACTOR.md)，后续维护见 [发布与交接](ENGINEERING_HANDOFF.md)。

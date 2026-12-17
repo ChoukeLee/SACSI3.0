@@ -40,7 +40,7 @@ export function OperatorConfirmationPanel({
     setState("sending");
     setMessage("");
     try {
-      const result = await fetch(`/api/operator/v1/confirmations/${id}`, {
+      const result = await fetch(`/api/tasks/confirmations/${id}`, {
         method: "POST",
         credentials: "same-origin",
       });

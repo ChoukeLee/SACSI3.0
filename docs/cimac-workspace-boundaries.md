@@ -58,7 +58,7 @@ SACSI 普通工作区不再列入 CIMAC 项目业务。明确指向园区项目�
 
 `cimac_apartment_reservations_execute_rpc` 支持整批预留、纠正姓名及取消；同房仅一笔有效预留，取消保留历史。使用明确资产ID及实时版本，固定请求号、整批事务、按ID排序锁和真实操作者审计。冲突整批拒绝，不静默跳过一间房。未付款预留不计入入住，租期和收费以核实后的资料为准。
 
-仅具有园区权限的管理员可维护；沿用原 CIMAC 可读角色读取预留。网页和 Codex 使用同一 RPC。连接器0.9通过独立可选能力 `cimacApartmentReservations` 开放，不改变旧0.8工作流及原币 wire stamp。新增查询、执行、原请求查询三个固定接口，禁止任意字段、SQL或服务密钥。紧急停止直办后仍可查原号；历史完成必须标记 `verified=false`，不能当作本次重新核验或自动重放。
+仅具有园区权限的管理员可维护预留，沿用原 CIMAC 可读角色。网页和 Codex 使用同一数据库事务。直连时先核对房间 ID、版本与现有预留，再调用上文函数。按原请求号调用 `cimac_apartment_reservations_status_rpc`，历史完成状态不能代替本次复核。仅用本人会话，详见 [数据库直办](DATABASE_DIRECT.md) 与 [RPC 索引](DIRECT_RPC_CATALOG.md)。
 
 公寓不复用商铺 `reserve`：商铺的三个月押金、面积×900和固定物业年度均不适用。租期及收款按公寓收款流程登记。
 

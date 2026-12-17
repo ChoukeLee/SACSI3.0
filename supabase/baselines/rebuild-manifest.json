@@ -367,8 +367,20 @@
       "sha256": "3acffa069e3627fcd35ba108b6fdbe525b9d52aab1188f6265823830adb5d4d8"
     },
     {
-      "file": "20261215152555_missing_rent_periods_partial_collection.sql",
-      "sha256": "20280b1f0303b94b6338db8d0bddd4f88baf43e6de506eee2b3ebb056e15e6c1"
+      "file": "20261216171052_daily_checkout_web_audit.sql",
+      "sha256": "21b15cab50cd4709f1549802755b5515fadffef531301a11bd3c3ce12c40446c"
+    },
+    {
+      "file": "20261216171835_monthly_rent_rpc_v2.sql",
+      "sha256": "2c3028acae85cfda5628625ed173d7e91df2419c332f13d848b70beb8450dc8b"
+    },
+    {
+      "file": "20261216172117_retire_client_capability_discovery.sql",
+      "sha256": "ee119b49d20447a766fce86e26dc6a5643a2bfd29ca7d6ca826da1f05304fbed"
+    },
+    {
+      "file": "20261217113140_missing_rent_periods_sdk_collection.sql",
+      "sha256": "d420fbafc13d3f4b77b2dbaf495e699c5a9986e35a640201f3cc9f27fd4b952b"
     }
   ],
   "excluded": [

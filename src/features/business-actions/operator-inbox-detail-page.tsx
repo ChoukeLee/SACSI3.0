@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { confirmationsEnabled, confirmationIdValid } from "./operator-confirmation-http";
+import { confirmCheckoutCorrection } from "@/features/daily-rentals/checkout-correction-actions";
+import { confirmationIdValid } from "./task-confirmation";
 import { collectionPreview, parseCollectionRequest } from "./operator-batch";
 import { buildPaymentPreview } from "./operator-payment-preview";
 import { isBookingOperation } from "./booking-operation-contract";
@@ -49,16 +50,7 @@ export async function OperatorInboxDetailPage({
   const user = await getCurrentUser();
   if (!user) redirect(`/login?redirect=${encodeURIComponent(`${base}/operator/${kind}/${id}`)}`);
   let content;
-  if (!confirmationsEnabled())
-    content = (
-      <p role="status">
-        {text(
-          "确认功能尚未启用，请保留原操作号联系维护者。",
-          "Les confirmations ne sont pas activées. Conservez l’identifiant d’origine et contactez l’assistance.",
-        )}
-      </p>
-    );
-  else {
+  {
     const db = await createClient();
     const target =
       kind === "confirmations"
@@ -162,10 +154,30 @@ export async function OperatorInboxDetailPage({
           typeof data.request_data?.originalInstruction !== "string"
         )
           throw new Error("InvalidPlan");
+        const plan = data.expected_snapshot.plan;
+        const request = data.request_data;
+        const webCheckout = plan.inputSource === "web" || request.inputSource === "web";
+        if (
+          webCheckout &&
+          (plan.operation !== "correct_checkout" ||
+            request.operation !== "correct_checkout" ||
+            plan.inputSource !== "web" ||
+            request.inputSource !== "web" ||
+            !data.deployment?.startsWith("web-checkout-v1:") ||
+            data.actor_id !== user.id ||
+            data.id !== id ||
+            data.request_id !== request.requestId ||
+            !confirmationIdValid(plan.bookingId) ||
+            plan.bookingId !== request.bookingId)
+        )
+          throw new Error("InvalidWebCheckout");
         content = (
           <BookingOperationPanel
             id={id}
-            plan={data.expected_snapshot.plan}
+            plan={plan}
+            confirmWebCheckoutAction={
+              webCheckout && data.status === "pending" ? confirmCheckoutCorrection : undefined
+            }
             requestId={data.request_id}
             actor={actor}
             originalInstruction={data.request_data.originalInstruction}

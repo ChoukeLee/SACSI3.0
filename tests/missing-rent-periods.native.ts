@@ -4,7 +4,7 @@ import { beforeAll, afterAll, it, expect } from "vitest";
 import { createNativePaymentPostgres } from "./helpers/native-payment-postgres";
 import { installApplicationRebuild } from "./helpers/application-rebuild";
 // @ts-expect-error Separately distributed connector is a plain ESM module.
-import { verifyMissingRentPeriods } from "../operator-connector/missing-rent-periods.mjs";
+import { verifyMissingRentPeriods } from "../scripts/lib/missing-rent-periods.mjs";
 
 let cluster: Awaited<ReturnType<typeof createNativePaymentPostgres>>, db: pg.Client;
 beforeAll(async () => {

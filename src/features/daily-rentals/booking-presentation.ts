@@ -93,6 +93,42 @@ export function formatDailyRentalError(message: string | null | undefined, local
       zh: "该订单已退房，请使用已退房订单的纠错流程。",
       fr: "Ce séjour est déjà clôturé. Utilisez la procédure de correction après départ.",
     },
+    checkoutUnavailable: {
+      zh: "暂时无法准备更正，请稍后重试。",
+      fr: "La préparation de la correction est indisponible. Réessayez plus tard.",
+    },
+    checkoutResultUnknown: {
+      zh: "尚未核实更正结果。请使用原核对单重试，不要重新提交。",
+      fr: "Résultat à vérifier. Réessayez avec la même demande, sans en créer une autre.",
+    },
+    operationForbidden: {
+      zh: "请使用有权更正此订单的管理员本人账号。",
+      fr: "Utilisez le compte personnel de l’administrateur autorisé à corriger ce séjour.",
+    },
+    operationExpired: {
+      zh: "核对单已过期或系统版本已更新，请刷新订单后重新核对。",
+      fr: "Demande expirée ou version modifiée. Actualisez la réservation et vérifiez-la à nouveau.",
+    },
+    operationChanged: {
+      zh: "订单或账务已发生变化，请刷新订单后重新核对。",
+      fr: "Le séjour ou les écritures ont changé. Actualisez la réservation et vérifiez-la à nouveau.",
+    },
+    operationInvalidDate: {
+      zh: "请填写入住后、原退房日前且不晚于今天的实际退房日期。",
+      fr: "Choisissez une date après l’arrivée, antérieure au départ enregistré et au plus tard aujourd’hui.",
+    },
+    operationInvalidRequest: {
+      zh: "请核对退房日期、更正原因与优惠金额。",
+      fr: "Vérifiez la date de départ, le motif et la remise.",
+    },
+    operationFinanceMismatch: {
+      zh: "收款、应收或账本记录不一致，请先核对财务记录。",
+      fr: "Les paiements, les créances ou le journal divergent. Vérifiez les écritures.",
+    },
+    operationRefundReviewRequired: {
+      zh: "更正后应收低于已收，请先核实实际退款。",
+      fr: "Le total corrigé est inférieur aux paiements. Vérifiez le remboursement réel.",
+    },
     operationAssistanceRequired: {
       zh: "该订单含特殊结算调整，请由维护者核对后处理。",
       fr: "Ce séjour comporte un règlement spécial. Demandez une vérification au responsable.",

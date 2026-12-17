@@ -1,19 +1,19 @@
 # SACSI 3.0 生产发布检查
 
-更新时间：2026-09-07
+2026-12-16 更新。录入和权限要求见 [数据库直办](DATABASE_DIRECT.md) 与 [RPC 索引](DIRECT_RPC_CATALOG.md)。
 
 ## 每次提交
 
 ```bash
 npm ci
-npm run check:daily-rental-rules
-npm run typecheck
+npm run validate
+npm run check:built-access
 npm test
-npm run build
+npm run test:operator-concurrency
 git diff --check
 ```
 
-`typecheck` 和 `build` 应串行执行，因为 Next.js 构建会更新 `.next/types`。
+`validate` 已串行运行类型检查和构建。原生 PostgreSQL 回归保留历史 npm 脚本名，使用本地一次性数据库。构建检查用隔离环境，避免加载真实生产凭据。
 
 ## 数据库变更
 
@@ -24,10 +24,12 @@ git diff --check
 - `SECURITY DEFINER` 函数必须说明必要性、固定 `search_path`、检查当前用户，并撤销不需要的 `PUBLIC EXECUTE`。
 - 关键 RPC 必须验证事务回滚、幂等请求、重复请求冲突和审计记录。
 - Vercel 部署不会自动代表数据库迁移已经应用。
+- 切换时核实 [网页退房更正](../supabase/migrations/20261216171052_daily_checkout_web_audit.sql) 与 [缺月收款 v2 改名](../supabase/migrations/20261216171835_monthly_rent_rpc_v2.sql) 的登记及权限。后者需核对旧名称不可调用、原请求仍能查回、旧账务和审计未变。
+- 验证 [能力发现撤权](../supabase/migrations/20261216172117_retire_client_capability_discovery.sql) 生效，认证角色不可再调用 `get_my_operator_capabilities()`，原业务动作权限及真实身份校验仍有效。
 
 ## 权限检查
 
-- `admin`：全部业务与系统维护。
+- `admin` 仍受项目范围、动作授权和业务状态限制。
 - `boss`：经营与审计只读。
 - `finance`：财务写入，其余授权页面只读。
 - `front_desk`：法语日租操作和长租只读。
@@ -47,7 +49,8 @@ git diff --check
 - `/customers` 与 `/customers/[id]`
 - `/finance`
 - `/reports`
-- `/assistant`
+- `/operator` 个人待办，以及旧入口 `/assistant` 跳转
+- `/cimac`、`/cimac/apartments`、`/cimac/finance` 和 `/asset-operations`
 - `/data-quality`
 - `/settings` 与 `/settings/audit-logs`
 
@@ -61,14 +64,14 @@ git diff --check
 - 同日换房必须先完成退房和保洁。
 - 收款不得超过未收金额。
 - 退房同步最终金额、应收、保洁任务和房态。
-- 已收款订单不能直接删除；更正使用反冲记录。
+- 已收款订单不能直接删除。区分冲正、实际退款与已退房更正。验证网页更正经服务端调用数据库事务，保留原折扣、登录人和网页审计来源。
 
 ### 长租
 
 - 租金和物业费拆分之和等于真实入账金额。
 - `paid_through_date` 不得覆盖正式合同结束日期。
 - 付款、总账、应收冲抵、合同状态和审计同成同败。
-- 外币收款保留原币、金额、汇率和最终 XOF 金额。
+- 原币合同保留 USD 或 CNY 及原金额，汇率为空且不计入 XOF 合计。已折算的历史收款沿用真实历史汇率。
 
 ### 出售
 
@@ -82,22 +85,27 @@ git diff --check
 - 多个 `daily_bookings → customers` 外键必须显式指定关系。
 - 项目账号只能读取被授权项目。
 
-### AI
+### CIMAC
 
-- L0 查询不产生写入。
-- 保洁和财务动作先生成草稿，再人工确认。
-- 草稿版本、有效期、目标绑定和当前用户权限均被校验。
-- 执行后重新读取数据库验证。
-- 图片存入私有 Storage，失败、拒绝和完成事件进入 AI 证据链。
+- 在隔离库验证同一客户横跨 SACSI 和 CIMAC 时，工作区只显示本项目的合同、预留、账单与款项。
+- 17 栋公寓的交付、预订和实际入住分开显示。未付款预订不得创建租约、入住或收款。已付预订按同一收据总额核对分房金额。
+- 客户总账收款按明细核销，退款与冲正保留原始凭证和审计。复查不同项目、不同账户及过期快照的拒绝结果。
+
+### 数据库直办与网页待办
+
+- 以个人 Supabase SDK 会话验证只读查询和权限拒绝。隔离库另测事务提交、审计归属、跨账号拒绝、失败回滚及原请求号恢复。
+- 旧 `/api/operator/**` 返回 410、`operator_retired` 和 `Cache-Control: no-store`。不再分发连接器或依赖旧签名参数。
+- 匿名 `GET /api/tasks` 返回 401。拒绝携带 Authorization 的待办请求。网页确认还须拒绝跨域、越权、过期、已替代或部署不符的记录。
+- 生产只读验收，勿为测试填写真实账务。遇到未明结果，按原请求号查证。
 
 ## 部署
 
-- GitHub Actions 的 `Validate + Test` 成功。
-- Vercel Production deployment 指向本次 `main` 提交并为 `success`。
+- GitHub Actions 的 `Validate + Test` 和 `Native database regression and clean rebuild` 均通过。
+- Vercel Production deployment 指向本次 `main` 提交且已就绪。
 - 必要环境变量已配置：Supabase URL、匿名/发布密钥和服务端密钥。
 - 可选集成按需配置：Sentry、DeepSeek/OpenAI/OCR provider。
-- 发布后使用真实账号完成登录、房源页和 AI 查询冒烟。
-- 发现数据异常时优先回滚应用部署；不要用推测性 SQL 修改生产数据。
+- 发布后以本人身份只读检查 SACSI、CIMAC、个人待办与审计页面。
+- 异常时暂停受影响操作，修补发布或恢复仍保持退役边界的验证版本。回退不得重新开放旧连接器或重写历史记录。
 
 ## 备份与恢复
 

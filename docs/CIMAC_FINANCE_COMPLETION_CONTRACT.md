@@ -1,6 +1,8 @@
 # CIMAC finance completion contract
 
-Dedicated `cimac_finance` workflow, protocolVersion `1.0`, connectorVersion `0.9.0`. Existing maintenance v1 and native collection wire versions stay unchanged. Normal authenticated CIMAC administrator only. At most 30 operations / 100 parts. All original receipt sources are retained as `excel_screenshot`.
+For current employee access see [Database access](DATABASE_DIRECT.md) and the [RPC catalog](DIRECT_RPC_CATALOG.md). The old HTTP service returns 410 for all `/api/operator/**` routes. Preserve historical request fields without fabricating a connector version, a signature or a receipt source.
+
+Historical `cimac_finance` workflow, protocolVersion `1.0`, connectorVersion `0.9.0`. The database retains the original maintenance and native collection protocol values for audit. Normal authenticated CIMAC administrator only. At most 30 operations / 100 parts. All original receipt sources are retained as `excel_screenshot`.
 
 Request: `{requestId, protocolVersion, connectorVersion, originalInstruction, inputSource, operations}`. UUID is fixed for the batch. Strict keys, exact positive whole-XOF decimal strings, CNY decimal strings up to two places, valid nonfuture receipt dates, cash XOF receipts only. Every operation includes a nonempty `annotation`.
 
@@ -21,10 +23,10 @@ For each property part create one paid property_fee receivable at the explicit a
 
 Public invoker wrappers: `cimac_finance_protocol_version() -> 1`, `can_execute_cimac_finance() -> boolean`, `preview_cimac_finance(p_request)`, `execute_cimac_finance(p_request,p_snapshot,p_expires_at,p_deployment)`, `find_cimac_finance(p_request_id)`. Private implementation independently rechecks normal authenticated admin+project ACL, request identity, locks, full-scope CAS fingerprint, expiry/deployment, duplicate physical receipt facts and rollback. Private journal includes exact input and full before/after state. Public/anon/service_role execute denied; authenticated execute only on named wrappers, private tables default-deny.
 
-Preview result: `{status:'previewed',requestId,operationCount,snapshot:{fingerprint,requestHash}}`, readOnly=true/verified=false at HTTP.
+Preview result: `{status:'previewed',requestId,operationCount,snapshot:{fingerprint,requestHash}}`, which only describes the state at preview time.
 
 Execute result: `{status:'completed',verified:true,requestId,actorId,request,operationCount,auditId,paymentIds,operationResults,verification,idempotent:false}`. Per-operation results contain `{index,type,customerId,unitIds,contractIds,paymentIds,ledgerIds,receivableIds}`. `verification={version:1,actorId,checks,payments,ledger,receivables,contracts,units,reclassifications,audit}`. Evidence arrays contain full raw snake_case public rows; reclassifications contain `{paymentBefore,paymentAfter,ledgerBefore,ledgerAfter}`. `audit={id,actorId,requestId,channel:'external_codex',authorization:'explicit_instruction'}`. Checks are true for `scope`, `payments`, `ledger`, `receivables`, `contracts`, `units`, `cashFactsPreserved`, `audit`, `exclusions`.
 
-HTTP and connector must independently check exact request/actor, operation counts, per-part payment source/amount/date/method/currency/FX/system reference, matching unique ledger rows and direction/category, new unsigned contracts and deposit flags, property net/gross/discount coverage and paid bills, identity labels, immutable cash facts and exact allowed reclass changes. A bare verified flag is never sufficient. Historical find/retry is always `completed_previously` with verified=false and never replays.
+When reconciling an existing batch, independently check exact request/actor, operation counts, per-part payment source/amount/date/method/currency/FX/system reference, matching unique ledger rows and direction/category, new unsigned contracts and deposit flags, property net/gross/discount coverage and paid bills, identity labels, immutable cash facts and exact allowed reclass changes. A bare verified flag is never sufficient. Historical find/retry is always `completed_previously` with verified=false and never replays.
 
 Production business requests, customer identities, physical receipt images and post-execution evidence are kept in the operator's local uncommitted output directory, never embedded in this public repository. Automated tests use synthetic identities and receipts. Completed historical batches and out-of-scope expenses are never replayed or included in an execution request.

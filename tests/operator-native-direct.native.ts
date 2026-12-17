@@ -1,104 +1,23 @@
-import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { randomUUID } from "node:crypto";
 import type pg from "pg";
-import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import {
+  parseNativeCollection,
+  parseNativeSelector,
+} from "@/features/business-actions/operator-native-collection";
+import { verifyNativeCollectionResult } from "@/features/business-actions/operator-native-collection-verification";
 import { installApplicationRebuild } from "./helpers/application-rebuild";
 import { createNativePaymentPostgres } from "./helpers/native-payment-postgres";
-// @ts-expect-error The distributed connector intentionally has no TS application dependency.
-import { OperatorClient, VERSION } from "../operator-connector/core.mjs";
-// @ts-expect-error Exercise the actual distributed pending adapter, not an application mock.
-import { durableClient } from "../operator-connector/pending-client.mjs";
-// @ts-expect-error Replace only the OS-specific crypt adapter with synthetic AES-GCM.
-import { pendingStore } from "../operator-connector/pending-store.mjs";
-
-const { authenticate } = vi.hoisted(() => ({ authenticate: vi.fn() }));
-vi.mock("server-only", () => ({}));
-// Hosted Auth/JWT verification is outside this fresh local Postgres shim. Every
-// subsequent capability, grant, preview, commit and evidence read is real SQL.
-vi.mock("@/features/business-actions/operator-request-auth", () => ({
-  authenticateOperatorRequest: authenticate,
-}));
-
-import { GET as capabilitiesRoute } from "@/app/api/operator/v1/capabilities/route";
-import { POST as queryRoute } from "@/app/api/operator/v1/native-collections/query/route";
-import { POST as prepareRoute } from "@/app/api/operator/v1/native-collections/prepare/route";
-import { POST as executeRoute } from "@/app/api/operator/v1/native-collections/execute/route";
-import { GET as statusRoute } from "@/app/api/operator/v1/native-collections/status/route";
-
 type Fields = Record<string, unknown>;
-type Call = { path: string; method: string; body: unknown };
 let cluster: Awaited<ReturnType<typeof createNativePaymentPostgres>>;
 let db: pg.Client;
 let actorId: string;
-let loseCommittedResponse = false;
-let rpcFailures: string[] = [];
-let rpcQueue: Promise<void> = Promise.resolve();
-const temporaryDirectories: string[] = [];
-
-const signatures: Record<string, string[]> = {
-  get_my_operator_capabilities: [],
-  operator_collection_protocol_version: [],
-  daily_workflow_protocol_version: [],
-  booking_operations_protocol_version: [],
-  operator_daily_payment_protocol_version: [],
-  operator_direct_payment_protocol_version: [],
-  operator_native_collection_protocol_version: [],
-  can_execute_operator_native_collection: [],
-  query_operator_native_collection: ["p_selector"],
-  preview_operator_native_collection: ["p_request"],
-  execute_operator_native_collection: ["p_request", "p_snapshot", "p_expires_at", "p_deployment"],
-  find_operator_native_collection: ["p_request_id"],
-};
-
-async function login() {
-  await db.query("reset role");
-  await db.query("select set_config('request.jwt.claims',$1,false)", [
+async function login(client = db) {
+  await client.query("reset role");
+  await client.query("select set_config('request.jwt.claims',$1,false)", [
     JSON.stringify({ sub: actorId, role: "authenticated", email: "native-direct@test.invalid" }),
   ]);
-  await db.query("set role authenticated");
-}
-
-function rpc(name: string, args: Fields = {}) {
-  const call = async () => {
-    const order = signatures[name];
-    if (!order) throw new Error(`Unexpected native integration RPC ${name}`);
-    let data: unknown;
-    try {
-      await login();
-      const placeholders = order.map((_, i) => `$${i + 1}`).join(",");
-      // Both identifiers and argument ordering come from this fixed allowlist.
-      data = (
-        await db.query(
-          `select public.${name}(${placeholders}) result`,
-          order.map((key) => {
-            const value = args[key] ?? null;
-            return value !== null && ["p_selector", "p_request", "p_snapshot"].includes(key)
-              ? JSON.stringify(value)
-              : value;
-          }),
-        )
-      ).rows[0].result;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "SQL failed";
-      rpcFailures.push(`${name}: ${message}`);
-      return { data: null, error: { message } };
-    }
-    if (loseCommittedResponse && name === "execute_operator_native_collection") {
-      loseCommittedResponse = false;
-      throw new Error("Synthetic response loss after native collection committed");
-    }
-    return { data, error: null };
-  };
-  // Capabilities/readiness use Promise.all. Serialize auth+RPC on this single
-  // client so every call really executes as authenticated, never transient owner.
-  const result = rpcQueue.then(call, call);
-  rpcQueue = result.then(
-    () => undefined,
-    () => undefined,
-  );
-  return result;
+  await client.query("set role authenticated");
 }
 
 beforeAll(async () => {
@@ -106,36 +25,11 @@ beforeAll(async () => {
   db = await cluster.connect();
   await installApplicationRebuild(db);
 }, 45000);
-afterAll(async () => {
-  await rpcQueue;
-  await cluster?.close();
-  const parent = realpathSync(tmpdir());
-  for (const directory of temporaryDirectories) {
-    const target = realpathSync(directory);
-    if (dirname(target) !== parent || !/^sacsi-native-direct-[A-Za-z0-9]+$/.test(basename(target)))
-      throw new Error("Refusing cleanup outside the exact fresh native journal directory");
-    rmSync(target, { recursive: true, force: false, maxRetries: 5, retryDelay: 100 });
-  }
-  vi.unstubAllEnvs();
-});
-beforeEach(() => {
-  loseCommittedResponse = false;
-  rpcFailures = [];
-  vi.stubEnv("SACSI_OPERATOR_CONFIRMATIONS_ENABLED", "true");
-  vi.stubEnv("SACSI_OPERATOR_DIRECT_EXECUTION_ENABLED", "true");
-  vi.stubEnv("SACSI_OPERATOR_PREVIEW_SECRET", "a".repeat(64));
-  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://native-direct-integration.invalid");
-  vi.stubEnv("VERCEL_GIT_COMMIT_SHA", "synthetic-native-direct-integration");
-  authenticate.mockImplementation(async () => ({
-    authenticated: true,
-    mode: "bearer",
-    user: { id: actorId, role: "admin", displayName: "Synthetic native operator" },
-    supabase: { rpc },
-  }));
-});
 
+afterAll(async () => {
+  await cluster?.close();
+});
 async function owner(sql: string, parameters: unknown[] = []) {
-  await rpcQueue;
   await db.query("reset role");
   return db.query(sql, parameters);
 }
@@ -202,6 +96,8 @@ type Fixture = Awaited<ReturnType<typeof seed>>;
 
 function receipt(f: Fixture, extra: Fields = {}) {
   return {
+    protocolVersion: "1.0",
+    connectorVersion: "0.7.0",
     requestId: randomUUID(),
     originalInstruction: "Explicit synthetic original-currency rent receipt; never convert to XOF",
     inputSource: "natural_language",
@@ -229,90 +125,32 @@ async function businessCounts(contractId: string) {
   ).rows[0] as { payments: number; requests: number; audits: number };
 }
 
-function connection(f: Fixture) {
-  const config = {
-    formatVersion: 1,
-    appUrl: "https://native-direct-integration.invalid",
-    supabaseUrl: "https://native-auth-integration.invalid",
-    publishableKey: "sb_publishable_synthetic",
-  };
-  const store = {
-    load: async () => ({
-      userId: f.actor,
-      accessToken: "synthetic-native-session",
-      refreshToken: "synthetic-not-used",
-      expiresAt: Date.now() + 3600000,
-      appUrl: config.appUrl,
-      supabaseUrl: config.supabaseUrl,
-    }),
-  };
-  const calls: Call[] = [];
-  const preparedCounts: Array<{ payments: number; requests: number; audits: number }> = [];
-  const controls = {
-    loseBeforeCommit: false,
-    afterPrepare: undefined as (() => Promise<void>) | undefined,
-  };
-  const transport = async (url: string, init: RequestInit = {}) => {
-    const request = new Request(url, init);
-    expect(request.headers.get("authorization")).toBe("Bearer synthetic-native-session");
-    expect(request.headers.get("cookie")).toBeNull();
-    const path = new URL(url).pathname;
-    calls.push({
-      path,
-      method: request.method,
-      body: request.method === "POST" ? await request.clone().json() : null,
-    });
-    if (path === "/api/operator/v1/capabilities") return capabilitiesRoute(request);
-    if (path === "/api/operator/v1/native-collections/query") return queryRoute(request);
-    if (path === "/api/operator/v1/native-collections/status") return statusRoute(request);
-    if (path === "/api/operator/v1/native-collections/prepare") {
-      const response = await prepareRoute(request);
-      preparedCounts.push(await businessCounts(f.contract));
-      await controls.afterPrepare?.();
-      return response;
-    }
-    if (path === "/api/operator/v1/native-collections/execute") {
-      if (controls.loseBeforeCommit) {
-        controls.loseBeforeCommit = false;
-        throw new Error("Synthetic network loss before native execute delivery");
-      }
-      return executeRoute(request);
-    }
-    throw new Error(`Unexpected connector integration path ${path}`);
-  };
-  return {
-    config,
-    store,
-    calls,
-    preparedCounts,
-    controls,
-    client: new OperatorClient(config, store, transport),
-  };
+async function preview(request: Fields) {
+  const input = parseNativeCollection(request);
+  await login();
+  const snapshot = (
+    await db.query("select public.preview_operator_native_collection($1) v", [input])
+  ).rows[0].v;
+  return { input, snapshot };
 }
 
-function encryptedJournal(site: string) {
-  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sacsi-native-direct-"));
-  temporaryDirectories.push(directory);
-  const key = randomBytes(32);
-  // Only the platform-specific DPAPI primitive is adapted. The production
-  // journal schema, encrypted file IO, atomic rename and recovery are unchanged.
-  const crypt = (value: string | Uint8Array, mode: "protect" | "unprotect") => {
-    const input = typeof value === "string" ? Buffer.from(value) : Buffer.from(value);
-    if (mode === "protect") {
-      const iv = randomBytes(12);
-      const cipher = createCipheriv("aes-256-gcm", key, iv);
-      const encrypted = Buffer.concat([cipher.update(input), cipher.final()]);
-      return Buffer.concat([iv, cipher.getAuthTag(), encrypted]);
-    }
-    const decipher = createDecipheriv("aes-256-gcm", key, input.subarray(0, 12));
-    decipher.setAuthTag(input.subarray(12, 28));
-    return Buffer.concat([decipher.update(input.subarray(28)), decipher.final()]);
-  };
-  return {
-    directory,
-    store: pendingStore(directory, site, crypt),
-    reopen: () => pendingStore(directory, site, crypt),
-  };
+async function execute({ input, snapshot }: Awaited<ReturnType<typeof preview>>) {
+  await login();
+  const result = (
+    await db.query(
+      "select public.execute_operator_native_collection($1,$2,clock_timestamp()+interval '5 minutes','synthetic-native-direct') v",
+      [input, snapshot],
+    )
+  ).rows[0].v;
+  if (result.status === "completed")
+    expect(verifyNativeCollectionResult(result, input, actorId)).toBe(true);
+  return result;
+}
+
+async function find(requestId: string, client = db) {
+  await login(client);
+  return (await client.query("select public.find_operator_native_collection($1) v", [requestId]))
+    .rows[0].v;
 }
 
 it.each([
@@ -331,23 +169,14 @@ it.each([
     second: "0.20",
   },
 ])(
-  "executes $currency from connector query through HTTP to original-currency SQL without a web confirmation",
+  "executes $currency by direct SQL with original-currency and allocation evidence",
   async ({ currency, source, amount, first, second }) => {
     const f = await seed(currency);
-    const wire = connection(f);
-    expect(VERSION).toBe("0.10.1");
-    const manifest = await wire.client.capabilities();
-    expect(manifest.nativeCollectionWorkflow).toMatchObject({
-      available: true,
-      domain: "lease",
-      currencies: ["USD", "CNY"],
-      confirmationRequired: false,
-      automaticConversion: false,
-    });
-    const found = await wire.client.nativeCollection("query", {
-      buildingCode: f.building,
-      unitNo: "408",
-    });
+    await login();
+    const selector = parseNativeSelector({ buildingCode: f.building, unitNo: "408" });
+    const found = (
+      await db.query("select public.query_operator_native_collection($1) v", [selector])
+    ).rows[0].v;
     expect(found.status).toBe("found");
     expect(found.contract).toMatchObject({ id: f.contract, rent_currency: currency });
     expect(found.receivables.map((row: { id: string }) => row.id).sort()).toEqual(
@@ -364,20 +193,20 @@ it.each([
         { receivableId: f.second, amount: second },
       ],
     });
-    const result = await wire.client.nativeCollection("execute", request);
+    const prepared = await preview(request);
+    expect(await businessCounts(f.contract)).toEqual({ payments: 0, requests: 0, audits: 0 });
+    const result = await execute(prepared);
     const canonicalAmount = currency === "CNY" ? "0.30" : "4.25";
-    expect(result, rpcFailures.join("; ")).toMatchObject({
+    expect(result).toMatchObject({
       status: "completed",
       verified: true,
       requestId: request.requestId,
       currency,
       amount: canonicalAmount,
       contractId: f.contract,
-      executionMode: "explicit_instruction",
       paidThroughBefore: f.paid,
       paidThroughAfter: f.paid,
     });
-    expect(wire.preparedCounts).toEqual([{ payments: 0, requests: 0, audits: 0 }]);
     expect(await businessCounts(f.contract)).toEqual({ payments: 1, requests: 1, audits: 1 });
     const payment = (
       await owner(
@@ -437,40 +266,31 @@ it.each([
       connector_version: "0.7.0",
       protocol_version: "1.0",
     });
-    expect(wire.calls.filter((call) => call.method === "POST").map((call) => call.path)).toEqual([
-      "/api/operator/v1/native-collections/query",
-      "/api/operator/v1/native-collections/prepare",
-      "/api/operator/v1/native-collections/execute",
-    ]);
-    expect(
-      wire.calls.some((call) => /drafts|confirmations|\/operator\/(?!v1)/.test(call.path)),
-    ).toBe(false);
-    expect(rpcFailures).toEqual([]);
   },
 );
 
-it("returns only historical completion when the same native UUID is repeated, never another execute POST", async () => {
+it("returns only historical completion for repeated UUIDs and rejects conflicting instructions", async () => {
   const f = await seed();
-  const wire = connection(f);
-  const request = receipt(f);
-  await wire.client.nativeCollection("execute", request);
-  const repeated = await wire.client.nativeCollection("execute", request);
-  expect(repeated).toMatchObject({
+  const prepared = await preview(receipt(f));
+  const result = await execute(prepared);
+  expect(result.status).toBe("completed");
+  expect(await execute(prepared)).toMatchObject({
     status: "completed_previously",
     verified: false,
-    requestId: request.requestId,
-    currency: "USD",
-    amount: "4.25",
-    contractId: f.contract,
+    result: { paymentIds: result.paymentIds },
   });
-  expect(wire.calls.filter((call) => call.path.endsWith("/execute"))).toHaveLength(1);
+  await expect(
+    execute({
+      ...prepared,
+      input: { ...prepared.input, originalInstruction: "Conflicting synthetic receipt" },
+    }),
+  ).rejects.toThrow();
   expect(await businessCounts(f.contract)).toEqual({ payments: 1, requests: 1, audits: 1 });
-  expect(rpcFailures).toEqual([]);
 });
 
-it("keeps connector, HTTP proof and persisted request identity aligned after decimal, UUID and text normalization", async () => {
+it("keeps the validated request and persisted identity aligned after decimal, UUID and text normalization", async () => {
   const f = await seed();
-  const wire = connection(f);
+
   const id = randomUUID();
   const request = receipt(f, {
     requestId: id.toUpperCase(),
@@ -485,7 +305,7 @@ it("keeps connector, HTTP proof and persisted request identity aligned after dec
       { receivableId: f.second.toUpperCase(), amount: "3.2" },
     ],
   });
-  expect(await wire.client.nativeCollection("execute", request)).toMatchObject({
+  expect(await execute(await preview(request))).toMatchObject({
     status: "completed",
     verified: true,
     requestId: id,
@@ -512,112 +332,58 @@ it("keeps connector, HTTP proof and persisted request identity aligned after dec
     ],
   });
   expect(await businessCounts(f.contract)).toEqual({ payments: 1, requests: 1, audits: 1 });
-  expect(rpcFailures).toEqual([]);
 });
 
-it("persists an unknown committed result and recovers the same UUID after reopening the journal even when new writes are disabled", async () => {
+it("recovers a committed CNY receipt by original UUID on a fresh database session without resubmitting", async () => {
   const f = await seed("CNY");
-  const wire = connection(f);
-  const journal = encryptedJournal(wire.config.appUrl);
-  const client = durableClient(wire.client, wire.store, journal.store, wire.config);
-  const request = receipt(f);
-  loseCommittedResponse = true;
-  await expect(client.nativeCollection("execute", request)).rejects.toThrow(
-    "native_collection_outcome_unknown",
-  );
+  const prepared = await preview(receipt(f));
+  await execute(prepared);
+  const reopened = await cluster.connect();
+  try {
+    const recovered = await find(prepared.input.requestId, reopened);
+    expect(recovered).toMatchObject({
+      status: "completed_previously",
+      verified: false,
+      result: {
+        requestId: prepared.input.requestId,
+        currency: "CNY",
+        amount: "4.25",
+        contractId: f.contract,
+      },
+    });
+  } finally {
+    await reopened.end();
+  }
   expect(await businessCounts(f.contract)).toEqual({ payments: 1, requests: 1, audits: 1 });
-  expect(journal.store.get(f.actor, request.requestId)).toMatchObject({
-    requestId: request.requestId,
-    kind: "native_collection",
-    executionMode: "direct",
-    state: "unknown",
-    request: { amount: "4.25", currency: "CNY" },
-  });
-  const ciphertext = readFileSync(
-    join(journal.directory, "pending-v1", readdirSync(join(journal.directory, "pending-v1"))[0]),
-  );
-  expect(ciphertext.includes(Buffer.from(request.originalInstruction))).toBe(false);
-  const reopenedJournal = journal.reopen();
-  expect(reopenedJournal.get(f.actor, request.requestId).state).toBe("unknown");
-  const reopened = durableClient(wire.client, wire.store, reopenedJournal, wire.config);
-  vi.stubEnv("SACSI_OPERATOR_DIRECT_EXECUTION_ENABLED", "false");
-  const recovered = await reopened.pending("recover", { requestId: request.requestId });
-  expect(recovered).toMatchObject({
-    status: "completed_previously",
-    verified: false,
-    requestId: request.requestId,
-    currency: "CNY",
-    amount: "4.25",
-    contractId: f.contract,
-  });
-  expect(reopenedJournal.get(f.actor, request.requestId).state).toBe("completed_history");
-  await expect(reopened.nativeCollection("execute", request)).rejects.toThrow(
-    "pending_already_completed_do_not_repeat",
-  );
-  expect(wire.calls.filter((call) => call.path.endsWith("/execute"))).toHaveLength(1);
-  expect(await businessCounts(f.contract)).toEqual({ payments: 1, requests: 1, audits: 1 });
-  expect(rpcFailures).toEqual([]);
 });
 
-it("does not replay an undelivered unknown receipt during recovery and executes only after an explicit same-UUID retry", async () => {
+it("checks an undelivered request without posting it, then accepts an explicit same-UUID execution", async () => {
   const f = await seed();
-  const wire = connection(f);
-  const journal = encryptedJournal(wire.config.appUrl);
-  const client = durableClient(wire.client, wire.store, journal.store, wire.config);
-  const request = receipt(f);
-  wire.controls.loseBeforeCommit = true;
-  await expect(client.nativeCollection("execute", request)).rejects.toThrow(
-    "outcome_unknown_keep_original_request_id",
-  );
+  const prepared = await preview(receipt(f));
+  expect(await find(prepared.input.requestId)).toMatchObject({ status: "not_found" });
   expect(await businessCounts(f.contract)).toEqual({ payments: 0, requests: 0, audits: 0 });
-  const recovered = await client.pending("recover", { requestId: request.requestId });
-  expect(recovered).toMatchObject({
-    status: "not_found",
-    requestId: request.requestId,
-    verified: false,
-    state: "unknown",
-  });
-  expect(wire.calls.filter((call) => call.path.endsWith("/execute"))).toHaveLength(1);
-  expect(await businessCounts(f.contract)).toEqual({ payments: 0, requests: 0, audits: 0 });
-  const explicitRetry = await client.nativeCollection("execute", request);
-  expect(explicitRetry).toMatchObject({
+  expect(await execute(prepared)).toMatchObject({
     status: "completed",
     verified: true,
-    requestId: request.requestId,
-    localPendingSaved: true,
+    requestId: prepared.input.requestId,
   });
-  expect(journal.store.get(f.actor, request.requestId).state).toBe("completed_history");
-  expect(wire.calls.filter((call) => call.path.endsWith("/execute"))).toHaveLength(2);
   expect(await businessCounts(f.contract)).toEqual({ payments: 1, requests: 1, audits: 1 });
-  expect(rpcFailures).toEqual([]);
 });
 
-it("rejects a changed native snapshot after the connector preview without creating payments or a web draft", async () => {
+it("rejects a changed native snapshot before posting any payment", async () => {
   const f = await seed();
-  const wire = connection(f);
-  wire.controls.afterPrepare = async () => {
-    await owner(
-      "update receivables set notes='Synthetic changed fact after signed preview' where id=$1",
-      [f.first],
-    );
-  };
-  await expect(wire.client.nativeCollection("execute", receipt(f))).rejects.toThrow();
-  expect(wire.preparedCounts).toEqual([{ payments: 0, requests: 0, audits: 0 }]);
+  const prepared = await preview(receipt(f));
+  await owner("update receivables set notes='Synthetic changed fact after preview' where id=$1", [
+    f.first,
+  ]);
+  await expect(execute(prepared)).rejects.toThrow();
   expect(await businessCounts(f.contract)).toEqual({ payments: 0, requests: 0, audits: 0 });
-  expect(wire.calls.filter((call) => call.path.endsWith("/execute"))).toHaveLength(1);
-  expect(rpcFailures).toEqual([]);
 });
 
-it("rechecks real database role after preview rather than trusting the earlier bearer user descriptor", async () => {
+it("rechecks the current database role on execution after preview", async () => {
   const f = await seed();
-  const wire = connection(f);
-  wire.controls.afterPrepare = async () => {
-    await owner("update user_profiles set role='boss' where id=$1", [f.actor]);
-  };
-  await expect(wire.client.nativeCollection("execute", receipt(f))).rejects.toThrow(
-    "nativeCollectionPermissionDenied",
-  );
+  const prepared = await preview(receipt(f));
+  await owner("update user_profiles set role='boss' where id=$1", [f.actor]);
+  await expect(execute(prepared)).rejects.toThrow("nativeCollectionForbidden");
   expect(await businessCounts(f.contract)).toEqual({ payments: 0, requests: 0, audits: 0 });
-  expect(wire.calls.filter((call) => call.path.endsWith("/execute"))).toHaveLength(1);
-  expect(rpcFailures).toEqual([]);
 });
