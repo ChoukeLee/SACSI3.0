@@ -377,6 +377,10 @@
     {
       "file": "20261216172117_retire_client_capability_discovery.sql",
       "sha256": "ee119b49d20447a766fce86e26dc6a5643a2bfd29ca7d6ca826da1f05304fbed"
+    },
+    {
+      "file": "20261217113140_missing_rent_periods_sdk_collection.sql",
+      "sha256": "d420fbafc13d3f4b77b2dbaf495e699c5a9986e35a640201f3cc9f27fd4b952b"
     }
   ],
   "excluded": [
