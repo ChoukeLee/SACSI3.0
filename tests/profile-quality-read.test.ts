@@ -492,6 +492,35 @@ describe("quality read completeness", () => {
     expect(rpc).toHaveBeenCalledExactlyOnceWith("sacsi_quality_snapshot_rpc");
   });
 
+  it("restarts the full read once after a statement timeout, without sharing any partial rows", async () => {
+    const timeout = {
+      data: { payments: { rows: [], total: 1 } },
+      error: { code: "57014", message: "canceling statement due to statement timeout" },
+    };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const rpc = vi.fn().mockResolvedValueOnce(timeout).mockResolvedValueOnce({
+      data: emptySnapshot(),
+      error: null,
+    });
+    session.client = { rpc };
+    expect((await loadQualityPage("zh", "admin")).status).toBe("complete");
+    expect(rpc.mock.calls).toEqual([
+      ["sacsi_quality_snapshot_rpc"],
+      ["sacsi_quality_snapshot_rpc"],
+    ]);
+    rpc.mockReset().mockResolvedValue(timeout);
+    expect((await loadQualityPage("fr", "admin")).status).toBe("unavailable");
+    expect(rpc).toHaveBeenCalledTimes(2);
+    for (const error of [
+      { code: "42501", message: "permission denied" },
+      { code: "57014", message: "canceling statement due to user request" },
+    ]) {
+      rpc.mockReset().mockResolvedValue({ data: null, error });
+      expect((await loadQualityPage("zh", "admin")).status).toBe("unavailable");
+      expect(rpc).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it("marks any timed-out, malformed or truncated raw source as an unavailable whole scan", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     for (const bad of [

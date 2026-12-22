@@ -192,7 +192,18 @@ export async function fetchDatabaseQualityIssues(locale: Locale): Promise<Qualit
 
 export async function fetchDatabaseQualitySnapshot(locale: Locale) {
   const client = await createClient();
-  const { data, error } = await client.rpc("sacsi_quality_snapshot_rpc");
+  // Concurrent dashboard reads can exhaust the statement budget. Retry only
+  // this read-only scan, never a repair or an individual source. Discard the
+  // entire failed response so the page cannot combine two snapshots.
+  const read = () => client.rpc("sacsi_quality_snapshot_rpc");
+  let snapshot = await read();
+  if (snapshot.error?.code === "57014" && snapshot.error.message?.includes("statement timeout")) {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 350);
+    });
+    snapshot = await read();
+  }
+  const { data, error } = snapshot;
   const databaseIssues = (checkedRows(data?.findings, error, "findings") as FindingRow[]).map(
     (row) => mapDatabaseFinding(row, locale),
   );
