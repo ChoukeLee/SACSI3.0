@@ -59,13 +59,9 @@ export function UnitWorkbench({
   const filterForm = useRef<HTMLFormElement>(null);
   const zh = locale === "zh";
   const t = dictionaries[locale].units;
-  const projects = [
-    ...new Map(
-      data.buildings.map((row) => [row.project_id, { id: row.project_id, name: row.project_name }]),
-    ).values(),
-  ];
   const projectBuildings = data.buildings.filter(
-    (row) => row.project_id === (building?.project_id ?? query.project),
+    (row) =>
+      row.project_code === "SACSI" && row.project_id === (building?.project_id ?? query.project),
   );
   const returnHref = safeWorkbenchReturnTo(query.returnTo);
   const sourceHref = unitWorkbenchHref(locale, query, {
@@ -149,38 +145,6 @@ export function UnitWorkbench({
               : "Les actifs par bâtiment et étage. Ouvrez un lot pour ses clients et paiements."}
           </p>
         </div>
-        {projects.length > 1 ? (
-          <div className={styles.scope}>
-            <label>
-              {zh ? "项目" : "Projet"}
-              <select
-                aria-label={zh ? "资产项目" : "Projet des actifs"}
-                disabled={pending}
-                value={building?.project_id ?? query.project}
-                onChange={(event) =>
-                  navigate({
-                    project: event.target.value,
-                    building: "",
-                    q: "",
-                    floor: "",
-                    kind: "",
-                    business: "",
-                    filter: "all",
-                  })
-                }
-              >
-                <option value="" disabled>
-                  {zh ? "选择项目" : "Choisir un projet"}
-                </option>
-                {projects.map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {project.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-        ) : null}
       </header>
       {projectBuildings.length ? (
         <section
@@ -410,11 +374,6 @@ export function UnitWorkbench({
               {zh
                 ? "买方、租客和收款按业务分别显示；房屋使用情况以核实记录为准。"
                 : "Acquéreurs, locataires et encaissements sont présentés par activité ; l’usage du bien repose sur les informations vérifiées."}
-              {building.project_code === "CIMAC"
-                ? zh
-                  ? " CIMAC只租不卖。"
-                  : " CIMAC : location uniquement."
-                : ""}
             </p>
             {!data.rows.length ? (
               <div className={styles.empty}>

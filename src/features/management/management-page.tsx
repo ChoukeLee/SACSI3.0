@@ -1,5 +1,4 @@
 import { Suspense } from "react";
-import Link from "next/link";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { routeFor, type Locale } from "@/lib/i18n";
@@ -39,18 +38,14 @@ export async function ManagementPageContent({
     );
   }
   const requested = typeof params.project === "string" ? params.project.toUpperCase() : undefined;
-  if (
-    requested === "CIMAC" ||
-    authorizedProjects.some((item) => item.code === "CIMAC" && item.id.toUpperCase() === requested)
-  )
-    redirect(routeFor(locale, "/cimac"));
-  const projects = authorizedProjects.filter((item) => item.code !== "CIMAC");
-  // Month submissions use immutable IDs. Never replace an inaccessible explicit
-  // project (or a repeated query parameter) with a different project's figures.
-  const project =
-    params.project === undefined
-      ? (projects.find((item) => item.code === "SACSI") ?? projects[0])
-      : projects.find((item) => item.code === requested || item.id.toUpperCase() === requested);
+  // An obsolete project or a repeated parameter must never fall back to SACSI.
+  const project = authorizedProjects.find(
+    (item) =>
+      item.code === "SACSI" &&
+      (params.project === undefined ||
+        requested === item.code ||
+        requested === item.id.toUpperCase()),
+  );
   if (!project)
     return (
       <p>
@@ -78,25 +73,6 @@ export async function ManagementPageContent({
           </p>
         </div>
       </header>
-      <nav
-        className={styles.context}
-        aria-label={zh ? "项目范围" : "Périmètre du projet"}
-        hidden={projects.length <= 1}
-        style={projects.length <= 1 ? { display: "none" } : undefined}
-      >
-        {projects.map((item) => (
-          <Link
-            key={item.id}
-            href={routeFor(locale, `/management?project=${item.code}`)}
-            aria-current={item.id === project.id ? "page" : undefined}
-          >
-            {item.code}
-          </Link>
-        ))}
-        <span>
-          {zh ? "当前账号授权范围 · 本月截至今日" : "Périmètre autorisé · mois arrêté à ce jour"}
-        </span>
-      </nav>
       <RentalFirstDashboard {...scope} today={today} allowsSale={project.allows_sale}>
         <Suspense
           key={project.id}

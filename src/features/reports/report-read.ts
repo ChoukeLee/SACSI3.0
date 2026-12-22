@@ -1,4 +1,8 @@
-import type { FinanceFilters, FinanceReadResult } from "@/features/finance/finance-read";
+import {
+  assertFinanceScopeParams,
+  type FinanceFilters,
+  type FinanceReadResult,
+} from "@/features/finance/finance-read";
 import type { CashComparison } from "@/features/finance/finance-cash-comparison";
 import {
   directionDisplayLabel,
@@ -33,7 +37,6 @@ export interface ReportTrend {
 }
 
 export interface ReportWorkspaceData {
-  workArea?: "sacsi" | "cimac";
   query: ReportQuery;
   projects: ReportProject[];
   result: FinanceReadResult;
@@ -43,8 +46,8 @@ export interface ReportWorkspaceData {
   comparison?: CashComparison | null;
 }
 
-export function canCompareReport(query: ReportQuery, workArea: ReportWorkspaceData["workArea"]) {
-  return workArea === "sacsi" && query.kind === "ledger" && !query.search && !query.direction;
+export function canCompareReport(query: ReportQuery) {
+  return query.kind === "ledger" && !query.search && !query.direction;
 }
 
 export type ReportParams = Record<string, string | string[] | undefined>;
@@ -55,6 +58,8 @@ export function parseReportQuery(
   asOf = new Date().toISOString().slice(0, 10),
   defaultProjectId = "",
 ): ReportQuery {
+  assertFinanceScopeParams(params);
+  if (params.buildingId !== undefined) throw new Error("Invalid report scope");
   const one = (key: string) => {
     const value = params[key];
     if (Array.isArray(value)) throw new Error("Duplicate report filter");

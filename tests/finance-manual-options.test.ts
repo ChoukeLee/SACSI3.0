@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const mocks = vi.hoisted(() => ({
   user: vi.fn(),
+  submit: vi.fn(),
+  requireRole: vi.fn(),
   create: vi.fn(),
   from: vi.fn(),
   calls: [] as unknown[],
@@ -10,9 +12,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/auth", async (original) => ({
   ...(await original<typeof import("@/lib/auth")>()),
   getCurrentUser: mocks.user,
+  requireRole: mocks.requireRole,
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.create }));
 
+vi.mock("@/features/finance/finance-operation-service", () => ({
+  submitFinanceOperation: mocks.submit,
+}));
+import { addLedgerEntry } from "@/features/finance/actions";
 import { GET } from "@/app/api/finance/manual-options/route";
 
 const projectId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -44,6 +51,10 @@ beforeEach(() => {
       eq: vi.fn((field: string, value: unknown) => {
         filters.push([field, value]);
         return builder;
+      }),
+      maybeSingle: async () => ({
+        data: { id: projectId, code: "SACSI", is_active: true },
+        error: databaseError,
       }),
       order: vi.fn().mockReturnThis(),
       range: vi.fn(async (from: number, to: number) => {
@@ -92,13 +103,25 @@ describe("manual entry metadata API", () => {
         buildings: [building],
         units: [],
       });
-      expect(mocks.from.mock.calls.map(([table]) => table)).toEqual(["buildings"]);
+      expect(mocks.from.mock.calls.map(([table]) => table)).toEqual(["projects", "buildings"]);
       expect(mocks.calls).toEqual([
-        { table: "buildings", filters: [["is_active", true]], from: 0, to: 999 },
+        {
+          table: "buildings",
+          filters: [
+            ["is_active", true],
+            ["project_id", projectId],
+          ],
+          from: 0,
+          to: 999,
+        },
       ]);
     },
   );
 
+  it("denies other projects even when an admin can read them", async () => {
+    expect((await GET(request(`?projectId=${otherBuildingId}`))).status).toBe(404);
+    expect(mocks.from).not.toHaveBeenCalledWith("buildings");
+  });
   it("scopes a project catalog without loading its units", async () => {
     const response = await GET(request(`?projectId=${projectId}`));
     expect(response.status).toBe(200);
@@ -225,5 +248,67 @@ describe("manual entry metadata API", () => {
     const response = await GET(request());
     expect(response.status).toBe(503);
     expect(await response.text()).not.toContain("PRIVATE_BACKEND_DETAILS");
+  });
+});
+
+describe("manual accounting project scope", () => {
+  const paymentId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  const input = {
+    entryDate: "2026-10-01",
+    buildingId,
+    category: "manual",
+    direction: "income" as const,
+    amount: 50,
+    currency: "XOF" as const,
+    exchangeRateToXof: 1,
+    requestId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+  };
+  const project = { id: projectId, code: "SACSI", is_active: true };
+  function setup(overrides: Record<string, unknown> = {}) {
+    const rows: Record<string, unknown> = {
+      buildings: { ...building, project },
+      units: unit,
+      payments: { id: paymentId, unit_id: unitId, source_type: "lease_rent" },
+      ...overrides,
+    };
+    mocks.from.mockImplementation((table: string) => ({
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: async () => ({ data: rows[table], error: null }),
+    }));
+    mocks.submit.mockResolvedValue({ success: true, rejected: false });
+  }
+  it.each([
+    { buildings: null },
+    { buildings: { ...building, project: { ...project, code: "CIMAC" } } },
+    { buildings: { ...building, project: { ...project, is_active: false } } },
+    { units: { ...unit, building_id: otherBuildingId } },
+    { payments: { id: paymentId, unit_id: unitId, source_type: "cimac_customer_collection" } },
+    { payments: { id: paymentId, unit_id: null, source_type: "manual" } },
+  ])("blocks untrusted scope before the atomic write %j", async (overrides) => {
+    setup(overrides);
+    expect(await addLedgerEntry({ ...input, unitId, paymentId })).toMatchObject({
+      success: false,
+      rejected: true,
+    });
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+  it("rejects a payment with no verified unit even for a valid SACSI building", async () => {
+    setup();
+    expect(await addLedgerEntry({ ...input, paymentId })).toMatchObject({
+      success: false,
+      rejected: true,
+    });
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+  it("keeps both original building-level and unit-level operations with the same request ID", async () => {
+    setup();
+    for (const fields of [{}, { unitId, paymentId }, { unitId, buildingId: undefined }]) {
+      const entry = { ...input, ...fields };
+      const { requestId, ...payload } = entry;
+      expect(await addLedgerEntry(entry)).toMatchObject({ success: true });
+      expect(mocks.submit).toHaveBeenCalledWith("manual_entry", payload, requestId);
+    }
+    expect(mocks.requireRole).toHaveBeenCalledWith("admin", "finance");
   });
 });

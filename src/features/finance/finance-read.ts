@@ -12,7 +12,23 @@ export interface FinanceReadResult {
   rows: Array<Record<string, string | number | null>>;
 }
 
+/** Reject obsolete scopes before applying the default SACSI project to a page or export. */
+export function assertFinanceScopeParams(params: Record<string, string | string[] | undefined>) {
+  if (
+    ["project", "building", "unit", "contract", "customerId", "workArea"].some(
+      (key) => params[key] !== undefined,
+    ) ||
+    (typeof params.projectId === "string" && !params.projectId.trim()) ||
+    params.view === "customers" ||
+    Array.isArray(params.view) ||
+    Array.isArray(params.returnTo) ||
+    /^\/(?:fr\/)?cimac(?:\/|\?|$)/i.test(params.returnTo ?? "")
+  )
+    throw new Error("Invalid finance scope");
+}
+
 export function parseFinanceRead(params: Record<string, string | string[] | undefined>) {
+  assertFinanceScopeParams(params);
   const one = (key: string) => {
     const value = params[key];
     if (Array.isArray(value)) throw new Error("Duplicate finance filter");

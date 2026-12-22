@@ -5,7 +5,6 @@ import {
   contractBuildingsForWorkArea,
 } from "@/features/contracts/workspace-boundary";
 import { parseWorkspaceQuery } from "@/features/contracts/workspace-model";
-import { leaseScopeCookieName } from "@/features/contracts/lease-scope-preference";
 import {
   workspaceFixture,
   workspaceProject,
@@ -34,77 +33,44 @@ beforeEach(() => {
   order.mockResolvedValue({ data: buildings, error: null });
 });
 
-it("keeps park buildings out of the legacy workspace and all legacy buildings out of the park", () => {
+it("exposes only SACSI and rejects retired selectors even from older clients", () => {
   expect(contractBuildingsForWorkArea(buildings, "sacsi").map((b) => b.id)).toEqual([
     workspaceBuilding,
   ]);
-  expect(contractBuildingsForWorkArea(buildings, "cimac").map((b) => b.id)).toEqual([parkBuilding]);
+  expect(() => contractBuildingsForWorkArea(buildings, "cimac" as never)).toThrow();
 });
-it.each(["sacsi", "cimac"] as const)(
-  "rejects an unscoped %s follow-up read before contacting data",
-  async (workArea) => {
-    await expect(
-      assertContractWorkspaceBoundary(client, parseWorkspaceQuery({}), workArea),
-    ).rejects.toMatchObject({ status: 403 });
-    expect(client.from).not.toHaveBeenCalled();
-  },
-);
 it.each([
-  ["cimac", workspaceProject, ""],
-  ["sacsi", parkProject, ""],
-  ["cimac", parkProject, workspaceBuilding],
-  ["sacsi", "", parkBuilding],
-] as const)(
-  "rejects forged %s scope project=%s building=%s",
-  async (workArea, projectId, buildingId) => {
-    await expect(
-      assertContractWorkspaceBoundary(
-        client,
-        parseWorkspaceQuery({ projectId, buildingId }),
-        workArea,
-      ),
-    ).rejects.toMatchObject({ status: 403 });
-  },
-);
-it.each([
-  ["cimac", parkProject, parkBuilding],
-  ["sacsi", workspaceProject, workspaceBuilding],
-  ["sacsi", "", workspaceBuilding],
-] as const)("allows only the RLS-visible %s perimeter", async (workArea, projectId, buildingId) => {
+  ["", ""],
+  [parkProject, ""],
+  ["", parkBuilding],
+  [parkProject, workspaceBuilding],
+  [workspaceProject, parkBuilding],
+])("rejects invalid scope project=%s building=%s", async (projectId, buildingId) => {
+  await expect(
+    assertContractWorkspaceBoundary(
+      client,
+      parseWorkspaceQuery({ projectId, buildingId }),
+      "sacsi",
+    ),
+  ).rejects.toMatchObject({ status: 403 });
+  if (!projectId && !buildingId) expect(client.from).not.toHaveBeenCalled();
+});
+it.each([workspaceProject, ""])("accepts the authorized building under %s", async (projectId) => {
   const result = await assertContractWorkspaceBoundary(
     client,
-    parseWorkspaceQuery({ projectId, buildingId }),
-    workArea,
+    parseWorkspaceQuery({ projectId, buildingId: workspaceBuilding }),
+    "sacsi",
   );
-  expect(result).toHaveLength(1);
+  expect(result.map((b) => b.id)).toEqual([workspaceBuilding]);
   expect(chain.eq).toHaveBeenCalledWith("project.is_active", true);
 });
-it("fails closed when park is absent, ambiguous, or the authorized metadata read fails", async () => {
-  for (const data of [
-    [],
-    [...buildings, { ...buildings[1], id: workspaceBuilding, project_id: workspaceProject }],
-  ]) {
-    order.mockResolvedValue({ data, error: null });
-    await expect(
-      assertContractWorkspaceBoundary(
-        client,
-        parseWorkspaceQuery({ projectId: parkProject }),
-        "cimac",
-      ),
-    ).rejects.toThrow();
-  }
+it("does not broaden failed reads", async () => {
   order.mockResolvedValue({ data: null, error: { message: "offline" } });
   await expect(
     assertContractWorkspaceBoundary(
       client,
-      parseWorkspaceQuery({ projectId: parkProject }),
-      "cimac",
+      parseWorkspaceQuery({ projectId: workspaceProject }),
+      "sacsi",
     ),
   ).rejects.toMatchObject({ status: 503 });
-});
-it("uses independent per-viewer cookies without adopting another business's preference", () => {
-  const viewer = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-  expect(leaseScopeCookieName(viewer)).toBe(`sacsi_lease_scope_${viewer}`);
-  expect(leaseScopeCookieName(viewer, "cimac")).toBe(`cimac_lease_scope_${viewer}`);
-  expect(leaseScopeCookieName("invalid", "cimac")).toBeUndefined();
 });

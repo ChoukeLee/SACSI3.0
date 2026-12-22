@@ -14,8 +14,19 @@ it("includes confirmation pages in the session refresh matcher, not connector en
   // The protected parent rule includes confirmations and the other workflow pages.
   expect(config.matcher).toContain("/operator/:path*");
   expect(path.startsWith("/operator/")).toBe(true);
-  expect(config.matcher.some((value) => value.startsWith("/api"))).toBe(false);
+  expect(config.matcher.filter((value) => value.startsWith("/api"))).toEqual([
+    "/api/finance/cimac-export/:path*",
+  ]);
 });
+it.each(["/cimac", "/fr/cimac/assets", "/api/finance/cimac-export"])(
+  "returns 410 before refreshing a session for %s",
+  async (pathname) => {
+    const response = await middleware(new NextRequest("https://synthetic.invalid" + pathname));
+    expect(response.status).toBe(410);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(createServerClient).not.toHaveBeenCalled();
+  },
+);
 it("passes a refreshed cookie to both the server request and browser response", async () => {
   createServerClient.mockImplementation((_url, _key, options) => ({
     auth: {

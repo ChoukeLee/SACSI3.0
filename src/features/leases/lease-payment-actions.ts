@@ -44,9 +44,10 @@ export async function recordLeaseFinancialEntry(input: {
   const { data: contract, error: contractError } = await supabase
     .from("lease_contracts")
     .select(
-      "id, unit_id, customer_id, contract_no, paid_through_date, deposit_amount_xof, rent_currency",
+      "id,rent_currency,unit:units!inner(building:buildings!inner(project:projects!inner(code)))",
     )
     .eq("id", input.contractId)
+    .eq("unit.building.project.code", "SACSI")
     .single();
   if (contractError || !contract) return { success: false, error: "未找到对应长租合同。" };
   const nativeRent =
@@ -122,8 +123,11 @@ export async function recordCombinedLeasePayment(input: {
   const supabase = await createClient();
   const { data: contract, error: contractError } = await supabase
     .from("lease_contracts")
-    .select("id, contract_no, unit:units(unit_no, building:buildings(code))")
+    .select(
+      "id, contract_no, unit:units!inner(unit_no, building:buildings!inner(code,project:projects!inner(code)))",
+    )
     .eq("id", input.contractId)
+    .eq("unit.building.project.code", "SACSI")
     .eq("status", "active")
     .single();
   if (contractError || !contract) return { success: false, error: "未找到对应生效长租合同。" };

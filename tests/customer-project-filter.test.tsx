@@ -51,24 +51,18 @@ it("defaults to apartments and only shows their buildings and customers", async 
   expect(host.textContent).toContain("2 / 2 位客户");
 });
 
-it("switches projects, resets a stale building and keeps shared customers", async () => {
+it("resets the building filter on unassigned customers without offering retired projects", async () => {
   await render();
+  expect(nav("项目切换").textContent).not.toContain("建材城");
+  expect(nav("客户类型").textContent).toContain("购房客户1");
   await click(button(nav("楼栋切换"), "3#公寓"));
   expect(host.textContent).toContain("1 / 2 位客户");
-  await click(button(nav("项目切换"), "科建建材城"));
+  await click(button(nav("项目切换"), "未归属项目"));
   expect((host.querySelector('select[aria-label="选择楼栋"]') as HTMLSelectElement).value).toBe("__all__");
-  expect(nav("楼栋切换").textContent).toBe("全部楼栋第一栋");
-  expect(host.textContent).toContain("Shop");
+  expect(host.textContent).not.toContain("Shop");
+  await click(button(nav("项目切换"), "公寓项目"));
   expect(host.textContent).toContain("Shared");
-  expect(host.textContent).not.toContain("Apartment");
-  expect(nav("客户类型").textContent).toContain("长租客户2");
-});
-
-it("classifies a shared customer by the selected project's business", async () => {
-  await render();
-  expect(nav("客户类型").textContent).toContain("购房客户1");
-  await click(button(nav("项目切换"), "科建建材城"));
-  expect(nav("客户类型").textContent).toContain("购房客户0");
+  expect(host.textContent).not.toContain("第一栋");
 });
 
 it("keeps customers without a project accessible without guessing their scope", async () => {
@@ -91,7 +85,7 @@ it("supports the mobile building selector", async () => {
 it("provides the same two-level controls in French", async () => {
   await render("fr");
   expect(nav("Choix du projet").textContent).toContain("Résidences SACSI");
-  await click(button(nav("Choix du projet"), "CIMAC"));
-  expect(nav("Choix du bâtiment").textContent).not.toContain("3#公寓");
+  expect(nav("Choix du projet").textContent).not.toContain("CIMAC");
+  expect(nav("Choix du bâtiment").textContent).toContain("3#公寓");
   expect(host.textContent).toContain("2 / 2 clients");
 });

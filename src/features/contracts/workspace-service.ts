@@ -21,7 +21,6 @@ import {
 import { resolveContractProjectLink } from "./project-link";
 import type { LeaseBuilding } from "@/features/leases/project-scope";
 import { projectLeaseWorkspaceUnit } from "@/features/leases/lease-unit-projection";
-import { decodeCimacLeaseCollectionProjection } from "./cimac-contract-allocation";
 import {
   assertContractWorkspaceBoundary,
   contractBuildingsForWorkArea,
@@ -73,30 +72,9 @@ export async function readWorkspace(
   if (kind === "lease" && mode === "detail" && contractId) {
     const contract = decoded.contracts.find((row) => row.id === contractId);
     if (!contract) throw new WorkspaceReadError();
-    const projection = await client.rpc("cimac_lease_collection_projection_rpc", {
-      p_contract_id: contractId,
-    });
-    if (projection.error || !projection.data) throw new WorkspaceReadError();
-    const attributed = decodeCimacLeaseCollectionProjection(
-      projection.data,
-      contractId,
-      contract.customer_id,
-    );
-    const existing = new Set(decoded.payments.map((payment) => payment.id));
-    if (attributed.some((payment) => existing.has(payment.id))) throw new WorkspaceReadError();
-    decoded = decodeWorkspace(
-      {
-        ...decoded,
-        payments: [...decoded.payments, ...attributed],
-        paymentCount: decoded.paymentCount + attributed.length,
-      },
-      kind,
-      query,
-      mode,
-      contractId,
-    );
     const unit = decoded.units.find((row) => row.id === contract.unit_id);
     const building = decoded.buildings.find((row) => row.id === unit?.building_id);
+    if (building?.project?.code === "CIMAC") throw new WorkspaceReadError(403);
     const legacyIds = decoded.payments
       .filter((row) => row.source_id === contractId && row.source_type === "lease_contract")
       .map((row) => row.id);
@@ -289,15 +267,10 @@ export async function initialWorkspace(
       .filter((b) => kind === "lease" || b.project?.allows_sale) as unknown as LeaseBuilding[],
     workArea,
   );
-  const cimacProjects = new Set(buildings.map((building) => building.project_id));
   if (!buildings.length) throw new WorkspaceReadError(403);
-  if (workArea === "cimac" && cimacProjects.size !== 1) throw new WorkspaceReadError(403);
   let projectId: string | undefined;
   try {
-    projectId = resolveContractProjectLink(
-      buildings,
-      requestedProject ?? (workArea === "cimac" ? "CIMAC" : undefined),
-    );
+    projectId = resolveContractProjectLink(buildings, requestedProject);
   } catch {
     throw new WorkspaceReadError(403);
   }

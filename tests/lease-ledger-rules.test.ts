@@ -11,10 +11,10 @@ const preview = readFileSync(
   "utf8",
 );
 const inspector = readFileSync(
-  resolve(root, "src/features/leases/lease-workbench-inspector.tsx"),
+  resolve(root, "src/features/leases/lease-rental-inspector.tsx"),
   "utf8",
 );
-const table = readFileSync(resolve(root, "src/features/leases/lease-workbench-table.tsx"), "utf8");
+const table = readFileSync(resolve(root, "src/features/leases/lease-room-overview.tsx"), "utf8");
 const serverActions = readFileSync(resolve(root, "src/features/leases/actions.ts"), "utf8");
 const actions = readFileSync(resolve(root, "src/features/leases/lease-payment-actions.ts"), "utf8");
 const migration = readFileSync(
@@ -29,18 +29,18 @@ describe("lease ledger rules", () => {
   it("uses the selected workbench without replacing the shared page or full contract drawer", () => {
     expect(frame).toContain("<OperationalPage");
     expect(ledger).toContain("<LeaseWorkbenchFrame");
-    expect(ledger).toContain("<LeaseWorkbenchTable");
+    expect(ledger).toContain("<LeaseRoomOverview");
     expect(ledger).toContain("<LeaseWorkbenchInspector");
     expect(ledger).toContain("<RightDrawer");
-    expect(ledger).toContain("onOpen={openDetail}");
-    expect(ledger).toContain('onFinance={(id) => openDetail(id, "finance")}');
+    expect(ledger).toContain("onSelectRecord={(row) => openDetail(row.id)}");
+    expect(ledger).toContain("onSelectUnit={selectRoom}");
     expect(loader).not.toContain("ssr: false");
   });
 
   it("reads only an explicitly selected contract and invalidates previews across query and page changes", () => {
     expect(ledger).toMatch(/useState<\{[\s\S]*?scope: string;[\s\S]*?\}\s*\|\s*null>\(null\)/);
     expect(
-      /useLeaseWorkbenchPreview\(\s*workspace\.query,\s*previewId,\s*previewSelection\?\.version,\s*workArea\s*,?\s*\)/.test(
+      /useLeaseWorkbenchPreview\(\s*workspace\.query,\s*previewId,\s*previewSelection\?\.version\s*,?\s*\)/.test(
         ledger,
       ),
     ).toBe(true);
@@ -48,11 +48,11 @@ describe("lease ledger rules", () => {
     expect(ledger).toContain("previewSelection?.scope === previewScope");
     expect(ledger).toContain("previewSelection.page === workspace.pageData");
     expect(ledger).toContain("previewSelection.contracts === initialContracts");
-    expect(ledger).toContain("onVisibleIdsChange={syncVisiblePreview}");
+    expect(ledger).toContain("workspace.unavailable ? null : operationTargetId");
     expect(preview).toContain("if (!query || !contractId || !key) return;");
     expect(preview).toContain('params.set("mode", "detail")');
     expect(preview).toContain('params.set("contractId", contractId)');
-    expect(preview).toContain('if (workArea === "cimac") params.set("workspace", workArea)');
+    expect(preview).not.toContain('params.set("workspace"');
     expect(preview).toContain('cache: "no-store"');
     expect(preview).toContain("new AbortController()");
     expect(preview).toContain("controller.abort()");

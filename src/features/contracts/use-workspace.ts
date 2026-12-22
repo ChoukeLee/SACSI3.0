@@ -23,10 +23,7 @@ const completeRoomContext = (data: WorkspaceData) =>
     (Array.isArray(data.roomPayments) &&
       Array.isArray(data.roomSchedules) &&
       !!data.roomFinanceCounts));
-export function useContractWorkspace(
-  initial: WorkspaceData | undefined,
-  workArea: "sacsi" | "cimac" = "sacsi",
-) {
+export function useContractWorkspace(initial: WorkspaceData | undefined) {
   const [pageData, setPageData] = useState(initial),
     [scopeData, setScopeData] = useState<WorkspaceData>(),
     [detailData, setDetailData] = useState<WorkspaceData>(),
@@ -66,7 +63,6 @@ export function useContractWorkspace(
       if (!initial) throw new WorkspaceReadError();
       const search = new URLSearchParams(Object.entries(q).map(([k, v]) => [k, String(v)]));
       search.set("mode", mode);
-      if (workArea === "cimac") search.set("workspace", workArea);
       if (id) search.set("contractId", id);
       if (roomOverview) search.set("roomOverview", "1");
       const response = await fetch(`/api/contracts/${initial.kind}?${search}`, {
@@ -76,7 +72,7 @@ export function useContractWorkspace(
       if (!response.ok) throw new WorkspaceReadError(response.status);
       return decodeWorkspace(await response.json(), initial.kind, q, mode, id, roomOverview);
     },
-    [initial?.kind, workArea],
+    [initial?.kind],
   );
   useEffect(() => {
     const first = initialRef.current;

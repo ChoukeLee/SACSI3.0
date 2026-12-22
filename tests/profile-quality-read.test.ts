@@ -198,9 +198,21 @@ describe("complete authorized property profiles", () => {
     expect(await fetchCustomerProfile("missing")).toBeNull();
   });
 
+  it("does not load an asset profile outside SACSI by its direct id", async () => {
+    database({ units: [{ id: "foreign", building: { project: { code: "CIMAC" } } }] }, "payments");
+    expect(await fetchUnitProfile("foreign")).toBeNull();
+  });
+
   it("includes unit and related booking/payment audit events without unrelated events", async () => {
     database({
-      units: [{ id: "unit", building_id: "building", unit_no: "101" }],
+      units: [
+        {
+          id: "unit",
+          building_id: "building",
+          unit_no: "101",
+          building: { project: { code: "SACSI" }, display_name: "Building" },
+        },
+      ],
       buildings: [{ id: "building", display_name: "Building" }],
       unit_operational_position: [{ id: "unit", ownership: "unspecified" }],
       daily_bookings: [
@@ -235,7 +247,14 @@ describe("complete authorized property profiles", () => {
     }));
     const direct = { id: "direct", unit_id: "unit", payment_date: "2026-04-01" };
     const pages = database({
-      units: [{ id: "unit", building_id: "building", unit_no: "101" }],
+      units: [
+        {
+          id: "unit",
+          building_id: "building",
+          unit_no: "101",
+          building: { project: { code: "SACSI" }, display_name: "Building" },
+        },
+      ],
       buildings: [{ id: "building", display_name: "Building" }],
       unit_operational_position: [{ id: "unit", ownership: "unspecified" }],
       daily_bookings: [{ id: "booking", unit_id: "unit", check_in: "2026-01-01" }],
@@ -383,7 +402,14 @@ describe("complete authorized property profiles", () => {
   it("fails the whole asset profile when its source-linked history cannot be read", async () => {
     database(
       {
-        units: [{ id: "unit", building_id: "building", unit_no: "101" }],
+        units: [
+          {
+            id: "unit",
+            building_id: "building",
+            unit_no: "101",
+            building: { project: { code: "SACSI" }, display_name: "Building" },
+          },
+        ],
         buildings: [{ id: "building", display_name: "Building" }],
         unit_operational_position: [{ id: "unit", ownership: "unspecified" }],
         lease_contracts: [{ id: "lease", unit_id: "unit", start_date: "2026-01-01" }],

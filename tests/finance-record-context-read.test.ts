@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { adjustmentHistory } from "./fixtures/cimac-adjustments";
-import { CIMAC_PROJECT_ID } from "@/features/finance/cimac-export-model";
 vi.mock("server-only", () => ({}));
 import {
   FinanceRecordContextReadError,
@@ -23,46 +21,30 @@ type Row = Record<string, unknown>;
 let data: Record<string, Row[]>;
 let errors: Record<string, { code?: string; message?: string }>;
 let calls: { table: string; id: string; columns: string }[];
-const proofRpc = vi.fn();
 const client = {
-  rpc: proofRpc,
   from(table: string) {
     return {
       select(columns: string) {
         return {
           eq(key: string, id: string) {
-            expect(["id", "payment_id"]).toContain(key);
+            expect(key).toBe("id");
             calls.push({ table, id, columns });
             return {
               maybeSingle: async () => ({
                 data: data[table]?.find((row) => row.id === id) ?? null,
                 error: errors[table] ?? null,
               }),
-              limit: async (limit: number) => ({
-                data: (data[table] ?? []).filter((row) => row[key] === id).slice(0, limit),
-                error: errors[table] ?? null,
-              }),
             };
-          },
-          in(key: string, keys: string[]) {
-            expect(key).toBe("id");
-            calls.push({ table, id: keys.join("/"), columns });
-            return Promise.resolve({
-              data: (data[table] ?? []).filter((row) => keys.includes(String(row.id))),
-              error: errors[table] ?? null,
-            });
           },
         };
       },
     };
   },
-} as unknown as Pick<SupabaseClient, "from" | "rpc">;
+} as unknown as Pick<SupabaseClient, "from">;
 const query = { kind: "ledger" as const, id: ids.entry };
 beforeEach(() => {
   calls = [];
   errors = {};
-  proofRpc.mockReset();
-  proofRpc.mockResolvedValue({ data: true, error: null });
   data = {
     ledger_entries: [
       {
@@ -101,7 +83,14 @@ beforeEach(() => {
       { id: ids.unit, unit_no: "408", building_id: ids.building },
       { id: ids.otherUnit, unit_no: "不相关房间", building_id: ids.otherBuilding },
     ],
-    buildings: [{ id: ids.building, display_name: "4#公寓", project_id: ids.project }],
+    buildings: [
+      {
+        id: ids.building,
+        display_name: "4#公寓",
+        project_id: ids.project,
+        project: { id: ids.project, code: "SACSI", is_active: true },
+      },
+    ],
     payments: [
       {
         id: ids.payment,
@@ -122,333 +111,28 @@ beforeEach(() => {
   };
 });
 
-function customerCollectionFixture() {
-  data.buildings[0].project_id = CIMAC_PROJECT_ID;
-  data.buildings.push({
-    id: ids.otherBuilding,
-    project_id: CIMAC_PROJECT_ID,
-    display_name: "其他授权CIMAC楼栋",
-  });
-  Object.assign(data.ledger_entries[0], {
-    direction: "income",
-    category: "property_fee",
-    amount_xof: "1000",
-    currency: "XOF",
-    amount_native: null,
-  });
-  data.ledger_entries.push({
-    ...data.ledger_entries[0],
-    id: "55555555-5555-4555-8555-555555555555",
-    unit_id: ids.otherUnit,
-    building_id: ids.otherBuilding,
-    category: "lease_rent",
-    amount_xof: "2000",
-  });
-  Object.assign(data.payments[0], {
-    unit_id: null,
-    source_type: "cimac_customer_collection",
-    source_id: ids.customer,
-    currency: "XOF",
-    amount: "3000",
-    exchange_rate_to_xof: 1,
-    native_settlement: false,
-    payment_date: "2026-10-15",
-    payment_method: "cash",
-  });
-  Object.assign(data.receivables[0], {
-    category: "property_fee",
-    currency: "XOF",
-    amount_native: null,
-    paid_amount_native: null,
-  });
-  const otherReceivable = "66666666-6666-4666-8666-666666666666";
-  data.receivables.push({
-    ...data.receivables[0],
-    id: otherReceivable,
-    unit_id: ids.otherUnit,
-    building_id: ids.otherBuilding,
-    source_id: "77777777-7777-4777-8777-777777777777",
-    category: "lease_rent",
-  });
-  data.payment_receivable_allocations = [
-    { payment_id: ids.payment, receivable_id: ids.entry, amount_xof: "1000" },
-    { payment_id: ids.payment, receivable_id: otherReceivable, amount_xof: "2000" },
-  ];
-}
-
-describe("customer collection exact selected-record context", () => {
-  it("uses sealed proof and explicit allocations without changing the customer-level header source into a contract", async () => {
-    customerCollectionFixture();
-    const result = await readFinanceRecordContext(client, query);
-    expect(proofRpc).toHaveBeenCalledWith("cimac_customer_collection_proof_rpc", {
-      p_payment_id: ids.payment,
-    });
-    expect(result).toMatchObject({
-      amountXof: 1000,
-      customer: { id: ids.customer, label: "历史合同客户" },
-      paymentMethod: "cash",
-      source: {
-        type: "cimac_customer_collection",
-        id: ids.customer,
-        label: "L-OLD",
-        href: null,
-        linkKind: null,
-      },
-    });
-    expect(result.paymentId).toBe(ids.payment);
-    expect(calls.some((call) => call.table === "lease_contracts" && call.id === ids.customer)).toBe(
-      false,
-    );
-    expect(result.period).toBeNull();
-  });
-  it.each([
-    "unsealed",
-    "other-customer",
-    "other-project",
-    "truncated",
-    "shifted",
-    "hidden-receivable",
-  ])(
-    "keeps inconsistent %s association unknown without zeroing the selected entry",
-    async (kind) => {
-      customerCollectionFixture();
-      if (kind === "unsealed") proofRpc.mockResolvedValue({ data: false, error: null });
-      if (kind === "other-customer") data.receivables[1].customer_id = ids.otherUnit;
-      if (kind === "other-project") data.buildings[1].project_id = ids.project;
-      if (kind === "truncated") data.payment_receivable_allocations.pop();
-      if (kind === "shifted") data.ledger_entries[1].amount_xof = "1000";
-      if (kind === "hidden-receivable") data.receivables.pop();
-      const result = await readFinanceRecordContext(client, query);
-      expect(result.amountXof).toBe(1000);
-      expect(result.source).toBeNull();
-      expect(result.customer).toBeNull();
-    },
-  );
-  it("preserves an original financial customer instead of substituting a later contract customer", async () => {
-    customerCollectionFixture();
-    data.lease_contracts[0].customer_id = ids.otherUnit;
-    const result = await readFinanceRecordContext(client, query);
-    expect(result.customer?.id).toBe(ids.customer);
-    expect(result.source?.label).toBeNull();
-  });
-});
-
-function correctionContextFixture(kind: "refund" | "reversal") {
-  customerCollectionFixture();
-  const originalId = "88888888-8888-4888-8888-888888888888",
-    a = adjustmentHistory(kind),
-    reverse = kind === "reversal";
-  Object.assign(a, {
-    originalPaymentId: originalId,
-    paymentId: ids.payment,
-    paymentDate: "2026-10-15",
-    effectiveDate: "2026-10-15",
-    amount: reverse ? "3000" : "300",
-    allocations: [
-      { receivableId: ids.entry, amount: reverse ? "1000" : "100" },
-      { receivableId: String(data.receivables[1].id), amount: reverse ? "2000" : "200" },
-    ],
-  });
-  Object.assign(data.payments[0], {
-    source_type: reverse ? "cimac_customer_reversal" : "cimac_customer_refund",
-    source_id: originalId,
-    amount: reverse ? "-3000" : "300",
-    payment_method: a.paymentMethod,
-    reversal_of_payment_id: reverse ? originalId : null,
-  });
-  for (const [index, line] of data.ledger_entries.entries())
-    line.amount_xof = String(-Number(a.allocations[index].amount));
-  proofRpc.mockImplementation(async (name: string) =>
-    name === "cimac_collection_adjustments_rpc"
-      ? { data: [{ paymentId: ids.payment, adjustment: a }], error: null }
-      : { data: true, error: null },
-  );
-  return a;
-}
-describe("verified correction selected-record context", () => {
-  it.each(["refund", "reversal"] as const)(
-    "reads %s negative ledger attribution without treating original payment ID as a contract",
-    async (kind) => {
-      const a = correctionContextFixture(kind),
-        result = await readFinanceRecordContext(client, query);
-      expect(result.amountXof).toBe(kind === "refund" ? -100 : -1000);
-      expect(result.source).toMatchObject({
-        type: kind === "refund" ? "cimac_customer_refund" : "cimac_customer_reversal",
-        id: a.originalPaymentId,
-        label: "L-OLD",
-      });
-      expect(result.customer?.id).toBe(ids.customer);
-      expect(result.paymentMethod).toBe(kind === "refund" ? "bank_transfer" : "offset");
-      expect(proofRpc).toHaveBeenCalledWith("cimac_collection_adjustments_rpc", {
-        p_payment_ids: [ids.payment],
-      });
-      expect(calls.some((c) => c.table === "payment_receivable_allocations")).toBe(false);
-      expect(calls.some((c) => c.table === "lease_contracts" && c.id === a.originalPaymentId)).toBe(
-        false,
-      );
-      expect(result.period).toBeNull();
-    },
-  );
-  it.each(["wrong-original", "wrong-header", "wrong-sign", "wrong-method", "foreign-target"])(
-    "does not attach misleading source/customer information for %s",
-    async (kind) => {
-      const a = correctionContextFixture("refund");
-      if (kind === "wrong-original") a.originalPaymentId = ids.otherUnit;
-      if (kind === "wrong-header") data.payments[0].amount = "301";
-      if (kind === "wrong-sign") data.ledger_entries[0].amount_xof = "100";
-      if (kind === "wrong-method") data.payments[0].payment_method = "cash";
-      if (kind === "foreign-target") data.receivables[1].customer_id = ids.otherUnit;
-      const result = await readFinanceRecordContext(client, query);
-      expect(result.source).toBeNull();
-      expect(result.customer).toBeNull();
-      expect(Math.abs(result.amountXof)).toBe(100);
-    },
-  );
-  it("rejects unavailable or incomplete private correction proof rather than guessing from negative ledger groups", async () => {
-    correctionContextFixture("refund");
-    proofRpc.mockImplementation(async (name: string) =>
-      name === "cimac_collection_adjustments_rpc"
-        ? { data: [], error: null }
-        : { data: true, error: null },
-    );
-    await expect(readFinanceRecordContext(client, query)).rejects.toThrow(
-      "CimacAdjustmentReadUnavailable",
-    );
-  });
-});
 describe("selected finance record read", () => {
-  it("shows annual apartment charges from the exact paid-reservation payment without turning them into rent", async () => {
-    data.buildings[0].project_id = CIMAC_PROJECT_ID;
-    Object.assign(data.ledger_entries[0], {
-      direction: "income",
-      category: "property_fee",
-      currency: "XOF",
-      amount_native: null,
-    });
-    Object.assign(data.payments[0], {
-      source_type: "cimac_apartment_property_fee",
-      payment_method: "cash",
-      amount: "5000",
-      currency: "XOF",
-      native_settlement: false,
-      exchange_rate_to_xof: 1,
-      payment_date: data.ledger_entries[0].entry_date,
-    });
-    data.cimac_apartment_paid_reservations = [
-      {
-        id: ids.contract,
-        unit_id: ids.unit,
-        building_id: ids.building,
-        customer_id: ids.customer,
-        status: "paid_reserved",
-        property_payment_id: ids.payment,
-        property_fee_amount_xof: "5000",
-        property_period_start: "2027-01-01",
-        property_period_end: "2027-12-31",
-      },
-    ];
-    const result = await readFinanceRecordContext(client, query);
-    expect(result).toMatchObject({
-      paymentMethod: "cash",
-      source: { type: "cimac_apartment_property_fee", href: "/cimac/apartments" },
-      period: { start: "2027-01-01", end: "2027-12-31" },
-    });
-    data.cimac_apartment_paid_reservations[0].property_payment_id = ids.otherUnit;
-    const invalid = await readFinanceRecordContext(client, query);
-    expect(invalid.source).toBeNull();
-    expect(invalid.customer).toBeNull();
-  });
-  const apartmentFixture = (sourceType: "cimac_apartment_rent" | "cimac_apartment_deposit") => {
-    const rent = sourceType === "cimac_apartment_rent";
-    data.buildings[0].project_id = CIMAC_PROJECT_ID;
-    Object.assign(data.ledger_entries[0], {
-      direction: rent ? "income" : "liability_in",
-      category: rent ? "lease_rent" : "lease_deposit",
-      currency: "XOF",
-      amount_native: null,
-    });
-    Object.assign(data.payments[0], {
-      source_type: sourceType,
-      payment_method: "cash",
-      amount: "5000",
-      currency: "XOF",
-      native_settlement: false,
-      exchange_rate_to_xof: 1,
-      payment_date: data.ledger_entries[0].entry_date,
-    });
-    data.cimac_apartment_paid_reservations = [
-      {
-        id: ids.contract,
-        unit_id: ids.unit,
-        building_id: ids.building,
-        customer_id: ids.customer,
-        status: "paid_reserved",
-        rent_payment_id: rent ? ids.payment : ids.otherUnit,
-        deposit_payment_id: rent ? ids.otherUnit : ids.payment,
-        rent_amount_xof: "5000",
-        deposit_amount_xof: "5000",
-      },
-    ];
-  };
-  it.each(["cimac_apartment_rent", "cimac_apartment_deposit"] as const)(
-    "resolves %s only through its exact paid reservation and opens B17 without creating a lease",
-    async (sourceType) => {
-      apartmentFixture(sourceType);
-      const result = await readFinanceRecordContext(client, query);
-      expect(result).toMatchObject({
-        paymentMethod: "cash",
-        customer: { id: ids.customer, label: "历史合同客户" },
-        source: {
-          type: sourceType,
-          id: ids.contract,
-          label: "B17 · 公寓已付款预订",
-          href: "/cimac/apartments",
-          linkKind: "workspace",
-        },
-        period: null,
+  it.each([
+    null,
+    { id: ids.project, code: "CIMAC", is_active: true },
+    { id: ids.project, code: "SACSI", is_active: false },
+    { id: ids.otherBuilding, code: "SACSI", is_active: true },
+  ])("does not reveal out-of-scope building records for project %j", async (project) => {
+    data.buildings[0].project = project;
+    for (const kind of ["receivables", "ledger"] as const)
+      await expect(readFinanceRecordContext(client, { ...query, kind })).rejects.toMatchObject({
+        status: 404,
       });
-      expect(
-        calls.some((call) =>
-          ["lease_contracts", "sale_contracts", "daily_bookings"].includes(call.table),
-        ),
-      ).toBe(false);
+    expect(calls.some((call) => call.table === "payments")).toBe(false);
+  });
+  it.each(["cimac_customer_collection", "cimac_apartment_rent", "cimac_customer_reversal"])(
+    "does not follow a legacy %s source even in a mismatched ledger",
+    async (source) => {
+      data.payments[0].source_type = source;
+      await expect(readFinanceRecordContext(client, query)).rejects.toMatchObject({ status: 404 });
+      expect(calls.some((call) => call.table === "customers")).toBe(false);
     },
   );
-  it.each([
-    "hidden",
-    "unit",
-    "building",
-    "customer",
-    "payment",
-    "category",
-    "direction",
-    "amount",
-    "native",
-    "project",
-  ])("does not guess paid-reservation context for contradictory %s evidence", async (kind) => {
-    apartmentFixture("cimac_apartment_deposit");
-    const reservation = data.cimac_apartment_paid_reservations[0];
-    if (kind === "hidden") data.cimac_apartment_paid_reservations = [];
-    if (kind === "unit") reservation.unit_id = ids.otherUnit;
-    if (kind === "building") reservation.building_id = ids.otherBuilding;
-    if (kind === "customer") reservation.customer_id = ids.otherUnit;
-    if (kind === "payment") reservation.deposit_payment_id = ids.otherUnit;
-    if (kind === "category") data.ledger_entries[0].category = "lease_rent";
-    if (kind === "direction") data.ledger_entries[0].direction = "income";
-    if (kind === "amount") reservation.deposit_amount_xof = "4999";
-    if (kind === "native") data.payments[0].native_settlement = true;
-    if (kind === "project") data.buildings[0].project_id = ids.project;
-    const result = await readFinanceRecordContext(client, query);
-    expect(result.amountXof).toBe(5000);
-    expect(result.source).toBeNull();
-    expect(result.customer).toBeNull();
-    expect(result.paymentMethod).toBeNull();
-    expect(
-      calls.some((call) =>
-        ["lease_contracts", "sale_contracts", "daily_bookings"].includes(call.table),
-      ),
-    ).toBe(false);
-  });
   it("reads exact IDs, retains ledger date and liabilities, never calls RPC or scans all pages", async () => {
     const result = await readFinanceRecordContext(client, query);
     expect(result).toMatchObject({
@@ -561,19 +245,12 @@ describe("selected finance record read", () => {
   it("does not infer a project or contract for a global row with no explicit authorized location", async () => {
     data.ledger_entries[0].unit_id = null;
     data.ledger_entries[0].building_id = null;
-    const result = await readFinanceRecordContext(client, query);
-    expect(result.building).toBeNull();
-    expect(result.source).toBeNull();
-    expect(result.customer).toBeNull();
+    await expect(readFinanceRecordContext(client, query)).rejects.toMatchObject({ status: 404 });
     expect(calls).toHaveLength(1);
   });
   it("does not expose a unit label or derive customer context when its building is not visible", async () => {
     data.buildings = [];
-    const result = await readFinanceRecordContext(client, query);
-    expect(result.building).toBeNull();
-    expect(result.unit).toBeNull();
-    expect(result.customer).toBeNull();
-    expect(result.source).toBeNull();
+    await expect(readFinanceRecordContext(client, query)).rejects.toMatchObject({ status: 404 });
     expect(calls.some((call) => call.table === "payments")).toBe(false);
   });
   it("retains a building-only manual payment method only for its two-way explicit ledger identity", async () => {

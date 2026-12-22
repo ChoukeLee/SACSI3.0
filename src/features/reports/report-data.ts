@@ -120,27 +120,21 @@ function decodeTrend(value: unknown, endMonth: string): ReportTrend[] {
   });
 }
 
-export async function loadReportData(
-  params: ReportParams = {},
-  options: { workArea?: "sacsi" | "cimac" } = {},
-): Promise<ReportWorkspaceData> {
+export async function loadReportData(params: ReportParams = {}): Promise<ReportWorkspaceData> {
   const asOf = new Date().toISOString().slice(0, 10);
   parseReportQuery(params, asOf);
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("projects")
     .select("id,code,display_name")
+    .eq("code", "SACSI")
     .eq("is_active", true)
     .order("code");
   if (error || !data) throw new Error("ReportProjectsUnavailable");
-  const workArea = options.workArea;
-  const projects = (data as ReportProject[]).filter(
-    (project) => !workArea || project.code.toUpperCase() === workArea.toUpperCase(),
-  );
+  const projects = (data as ReportProject[]).filter((project) => project.code === "SACSI");
   if (!projects.length) throw new Error("ReportNoAuthorizedProjects");
-  if (workArea && projects.length !== 1) throw new Error("ReportProjectScopeAmbiguous");
-  const defaultProject =
-    projects.find((project) => project.code.toUpperCase() === "SACSI") ?? projects[0];
+  if (projects.length !== 1) throw new Error("ReportProjectScopeAmbiguous");
+  const [defaultProject] = projects;
   const query = parseReportQuery(params, asOf, defaultProject.id);
   if (!projects.some((project) => project.id === query.projectId))
     throw new Error("ReportProjectPermissionDenied");
@@ -175,9 +169,8 @@ export async function loadReportData(
     trend,
     asOf,
     exportHref: reportExportHref(query),
-    workArea,
   };
-  if (params.compare === "ledger" && canCompareReport(query, workArea)) {
+  if (params.compare === "ledger" && canCompareReport(query)) {
     const { projectId, dateFrom, dateTo } = reportFinanceFilters(query);
     try {
       report.comparison = (

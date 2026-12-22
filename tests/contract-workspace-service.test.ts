@@ -169,16 +169,15 @@ it("does not consume another viewer's cookie or any anonymous preference; explic
   });
 });
 it.each(["lease", "sale"] as const)(
-  "rejects CIMAC in the legacy %s workspace and keeps it in its explicit work area",
+  "rejects retired %s project codes, IDs and buildings before calling the workspace RPC",
   async (kind) => {
-    await expect(initialWorkspace(kind, "zh", "CIMAC")).rejects.toMatchObject({ status: 403 });
-    expect(
-      (await initialWorkspace(kind, "zh", "CIMAC", undefined, undefined, "cimac")).query,
-    ).toMatchObject({
-      projectId: cimacProject,
-      buildingId: "",
-    });
-    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    for (const project of ["CIMAC", cimacProject]) {
+      await expect(initialWorkspace(kind, "zh", project)).rejects.toMatchObject({ status: 403 });
+    }
+    await expect(
+      initialWorkspace(kind, "zh", workspaceProject, viewer, cimacBuilding),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(mocks.rpc).not.toHaveBeenCalled();
   },
 );
 it("keeps the sale no-preference default on its actual initial building", async () => {

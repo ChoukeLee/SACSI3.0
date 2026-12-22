@@ -18,7 +18,6 @@ export interface FinanceWorkbenchInspectorProps {
   canWrite: boolean;
   scopeKey: string;
   onClose?: () => void;
-  workArea?: "sacsi" | "cimac";
 }
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
@@ -47,7 +46,6 @@ function InspectorContent({
   canWrite,
   scopeKey,
   onClose,
-  workArea = "sacsi",
 }: FinanceWorkbenchInspectorProps) {
   const text = (zh: string, fr: string) => (locale === "zh" ? zh : fr);
   const recordId = typeof row?.id === "string" ? row.id : row ? "invalid" : null;
@@ -125,20 +123,6 @@ function InspectorContent({
   }
 
   const { record, payment } = data;
-  const apartmentReservation = [
-    "cimac_apartment_rent",
-    "cimac_apartment_deposit",
-    "cimac_apartment_property_fee",
-  ].includes(record.source?.type ?? "");
-  const customerCollection = [
-    "cimac_customer_collection",
-    "cimac_customer_refund",
-    "cimac_customer_reversal",
-  ].includes(record.source?.type ?? "");
-  const customerAccountHref =
-    customerCollection && record.customer?.id
-      ? `${locale === "fr" ? "/fr" : ""}/cimac/customers/${encodeURIComponent(record.customer.id)}?tab=account&accountTab=receipts`
-      : null;
   const ownerSettlement = record.category === "owner_settlement";
   const deposit =
     !ownerSettlement &&
@@ -166,12 +150,7 @@ function InspectorContent({
         : record.managementStatus === "excluded"
           ? text("已排除", "Exclue")
           : pending;
-  const sourcePath =
-    workArea === "cimac" && record.source?.href?.startsWith("/sales") && record.source.id
-      ? `/cimac/contracts/history/sales/${encodeURIComponent(record.source.id)}`
-      : workArea === "cimac" && record.source?.href?.startsWith("/leases")
-        ? `${record.source.href.replace(/^\/leases(?=\/|\?|$)/, "/cimac/contracts")}${record.source.id ? `&contract=${encodeURIComponent(record.source.id)}` : ""}`
-        : record.source?.href;
+  const sourcePath = record.source?.href;
   const sourceHref = sourcePath ? `${locale === "fr" ? "/fr" : ""}${sourcePath}` : null;
 
   return (
@@ -393,16 +372,8 @@ function InspectorContent({
               </a>
               <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
                 {text(
-                  apartmentReservation
-                    ? "进入 B17 公寓工作台查看付款预订。"
-                    : workArea === "cimac" && record.source?.type === "lease_contract"
-                      ? "按已核验的原合同编号打开建材城合同工作台，不改变合同或账务。"
-                      : "进入对应业务工作台后，按上述房源或编号查找，不会直接打开指定合同。",
-                  apartmentReservation
-                    ? "Ouvre l’espace des appartements B17 pour consulter la réservation payée."
-                    : workArea === "cimac" && record.source?.type === "lease_contract"
-                      ? "Ouvre le contrat CIMAC vérifié sans modifier le contrat ni ses écritures."
-                      : "Dans l'espace métier, recherchez le lot ou l'identifiant ci-dessus ; le contrat précis ne s'ouvre pas automatiquement.",
+                  "进入对应业务工作台后，按上述房源或编号查找，不会直接打开指定合同。",
+                  "Dans l'espace métier, recherchez le lot ou l'identifiant ci-dessus ; le contrat précis ne s'ouvre pas automatiquement.",
                 )}
               </p>
             </>
@@ -416,7 +387,7 @@ function InspectorContent({
             <PaymentContextPanel
               paymentId={payment.paymentId}
               locale={locale}
-              canWrite={canWrite && !customerCollection}
+              canWrite={canWrite}
             />
           ) : null}
           <button
@@ -428,31 +399,12 @@ function InspectorContent({
             {text("刷新详情", "Actualiser le détail")}
           </button>
         </div>
-        {payment && !customerCollection ? (
+        {payment ? (
           <p className="text-[11px] leading-5 text-muted-foreground">
             {text(
               "付款事实确认后，关闭抽屉并刷新详情读取最新记录；金额、币种与付款日仍由原业务流程办理。",
               "Après confirmation, fermez le volet puis actualisez le détail. Les montants, devises et dates restent gérés par le processus métier existant.",
             )}
-          </p>
-        ) : null}
-        {customerCollection ? (
-          <p className="text-[11px] leading-5 text-muted-foreground">
-            {text(
-              "这是受保护的客户总账收款或校正记录。此处只读核对，不能使用旧单房修改、退款、冲正或付款事实确认入口；请从客户总账的原收款区分办理实际退款与错误冲正。历史旧单仍沿用原流程。",
-              "Reçu ou correction du compte client protégé. Lecture seule ici ; les anciennes opérations par lot ne s’appliquent pas. Ouvrez le reçu d’origine dans le compte client pour distinguer remboursement réel et contrepassation d’erreur. Les anciens reçus gardent leur processus existant.",
-            )}
-            {customerAccountHref ? (
-              <>
-                {" "}
-                <a
-                  href={customerAccountHref}
-                  className="font-medium text-blue-700 hover:underline dark:text-blue-300"
-                >
-                  {text("打开客户总账原收款", "Ouvrir les reçus du compte client")} ↗
-                </a>
-              </>
-            ) : null}
           </p>
         ) : null}
       </footer>

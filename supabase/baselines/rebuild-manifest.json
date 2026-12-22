@@ -377,6 +377,14 @@
     {
       "file": "20261216172117_retire_client_capability_discovery.sql",
       "sha256": "ee119b49d20447a766fce86e26dc6a5643a2bfd29ca7d6ca826da1f05304fbed"
+    },
+    {
+      "file": "20261222142810_sacsi_customer_archive_boundary.sql",
+      "sha256": "9358c3bc4491f3717574e17184210c9879b5c38b3ed99b307c8f7e81911e6948"
+    },
+    {
+      "file": "20261222142932_retire_cimac_workspace.sql",
+      "sha256": "94ac9f33361703522a23665607cf9af7bcb8fcddb1a3de5eae0ff09258e3c800"
     }
   ],
   "excluded": [

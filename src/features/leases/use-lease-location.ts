@@ -6,6 +6,7 @@ import {
   resolveBuildingScope,
   type LeaseBuilding,
 } from "./project-scope";
+import { isRetiredProject } from "@/lib/workbench-links";
 import { resolveContractProjectLink } from "@/features/contracts/project-link";
 import type { WorkspaceData } from "@/features/contracts/workspace-model";
 import {
@@ -18,11 +19,10 @@ import {
 } from "@/features/contracts/lease-scope-preference";
 
 export function useLeaseLocation({
-  buildings,
+  buildings: sourceBuildings,
   initialProject,
   initialBuilding,
   initialWorkspace,
-  workArea,
   scopePreference,
   locale,
   onLinkedScope,
@@ -31,11 +31,17 @@ export function useLeaseLocation({
   initialProject?: string;
   initialBuilding?: string;
   initialWorkspace?: WorkspaceData;
-  workArea: "sacsi" | "cimac";
   scopePreference?: LeaseScopePreference;
   locale: Locale;
   onLinkedScope: () => void;
 }) {
+  const buildings = useMemo(
+    () =>
+      sourceBuildings.filter(
+        (b) => !isRetiredProject(b.project?.code ?? "") && !isRetiredProject(b.project_id ?? ""),
+      ),
+    [sourceBuildings],
+  );
   const projects = useMemo(() => groupLeaseBuildings(buildings), [buildings]);
   const requestedProjectId = resolveContractProjectLink(buildings, initialProject);
   const requestedBuildingId = initialBuilding
@@ -44,9 +50,7 @@ export function useLeaseLocation({
           b.id === initialBuilding && (!requestedProjectId || b.project_id === requestedProjectId),
       )?.id
     : undefined;
-  const scopeStorageKey = leaseScopeStorageKey(
-    scopePreference?.cookieName ?? (workArea === "cimac" ? "cimac_lease_scope" : undefined),
-  );
+  const scopeStorageKey = leaseScopeStorageKey(scopePreference?.cookieName);
   const [scope, setScope] = useState(() => {
     const initial = defaultLeaseScope(buildings);
     const serverScope = scopePreference && initialWorkspace ? initialWorkspace.query : undefined;
@@ -65,7 +69,7 @@ export function useLeaseLocation({
   const [scopeLoaded, setScopeLoaded] = useState(false);
   useEffect(() => {
     let canReadLegacy = false;
-    if (workArea === "sacsi" && scopePreference?.cookieName) {
+    if (scopePreference?.cookieName) {
       try {
         let owner = localStorage.getItem(LEASE_SCOPE_LEGACY_CLAIM_KEY);
         if (!owner && localStorage.getItem(LEASE_SCOPE_LEGACY_KEY)) {
@@ -132,7 +136,6 @@ export function useLeaseLocation({
     scopePreference?.serverResolved,
     initialWorkspace?.query.projectId,
     initialWorkspace?.query.buildingId,
-    workArea,
     onLinkedScope,
   ]);
   useEffect(() => {
@@ -173,11 +176,7 @@ export function useLeaseLocation({
       ? locale === "zh"
         ? "公寓项目"
         : "Résidences SACSI"
-      : p?.code === "CIMAC"
-        ? locale === "zh"
-          ? "科建建材城"
-          : "CIMAC"
-        : p?.name || (locale === "zh" ? "未归属项目" : "Projet non affecté");
+      : p?.name || (locale === "zh" ? "未归属项目" : "Projet non affecté");
   const allBuildingsLabel = locale === "zh" ? "全部楼栋" : "Tous les bâtiments";
   const scopeLabel = `${projectLabel(project)} · ${activeBuildingId === ALL_BUILDINGS ? (locale === "zh" ? "全部楼栋合计" : "Tous les bâtiments") : (projectBuildings.find((b) => b.id === activeBuildingId)?.display_name ?? "")}`;
   return {

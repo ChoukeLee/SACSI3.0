@@ -75,7 +75,7 @@ export async function createSaleContract(input: {
 
   const { data: contractUnit, error: unitError } = await supabase
     .from("units")
-    .select("unit_no, building:buildings(code, project:projects(allows_sale))")
+    .select("unit_no, building:buildings(code, project:projects(code,allows_sale))")
     .eq("id", input.unitId)
     .single();
   if (unitError || !contractUnit)
@@ -86,7 +86,8 @@ export async function createSaleContract(input: {
   const contractProject = Array.isArray(contractBuilding?.project)
     ? contractBuilding.project[0]
     : contractBuilding?.project;
-  if (contractProject?.allows_sale === false) {
+  if (contractProject?.code !== "SACSI") return { success: false, error: "未找到该房源。" };
+  if (contractProject.allows_sale !== true) {
     return { success: false, error: "该项目设置为只租不卖，不能创建出售合同。" };
   }
   const generatedContractNo = buildSaleContractNumber(

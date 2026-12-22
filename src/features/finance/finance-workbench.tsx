@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, useTransition, type ReactNode } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, Download, Filter, Loader2, Search, ScanSearch } from "lucide-react";
 import { formatXof } from "@/lib/utils";
@@ -41,8 +41,6 @@ export interface FinanceWorkbenchProps {
   locale: "zh" | "fr";
   canWrite: boolean;
   today: string;
-  exportActions?: ReactNode;
-  workArea?: "sacsi" | "cimac";
   projectLocked?: boolean;
   reconciliationPending?: boolean;
   companyReconciliation?: boolean;
@@ -53,7 +51,7 @@ export interface FinanceWorkbenchProps {
 }
 
 export function FinanceWorkbench(props: FinanceWorkbenchProps) {
-  return props.cashView && props.workArea !== "cimac" ? (
+  return props.cashView ? (
     <FinanceActualCashWorkbench {...props} />
   ) : (
     <FinanceCheckingWorkbench {...props} />
@@ -71,8 +69,6 @@ function FinanceCheckingWorkbench({
   locale,
   canWrite,
   today,
-  exportActions,
-  workArea = "sacsi",
   projectLocked = false,
   reconciliationPending = false,
   companyReconciliation = false,
@@ -91,7 +87,7 @@ function FinanceCheckingWorkbench({
   const ledger = query.kind === "ledger";
   const reviewing = mode === "reconciliation";
   const filters = query.filters;
-  const base = `${locale === "fr" ? "/fr" : ""}${workArea === "cimac" ? "/cimac" : ""}`;
+  const base = locale === "fr" ? "/fr" : "";
   const formId = `finance-query-${locale}`;
   const scopeBuildings = buildings.filter(
     (b) => !filters.projectId || b.project_id === filters.projectId,
@@ -103,7 +99,7 @@ function FinanceCheckingWorkbench({
       ? (result.rows.find((r) => r.id === selection.id) ?? null)
       : null;
   const href = (nextMode: FinanceWorkbenchMode, patch?: Record<string, string | undefined>) =>
-    financeWorkbenchHref(query, locale, nextMode, patch, workArea);
+    financeWorkbenchHref(query, locale, nextMode, patch);
   const navigateScope = (patch: Record<string, string | undefined>) => {
     setSelection(null);
     startTransition(() => router.push(href(mode, { ...patch, page: undefined })));
@@ -176,9 +172,7 @@ function FinanceCheckingWorkbench({
           <h1>
             {companyReconciliation
               ? text("公司级关联核对", "Rapprochement de l’entreprise")
-              : workArea === "cimac"
-                ? text("收费与资金", "Facturation et trésorerie")
-                : text("财务工作台", "Espace finance")}
+              : text("财务工作台", "Espace finance")}
           </h1>
           <p className={styles.subtitle}>
             {text(
@@ -282,9 +276,6 @@ function FinanceCheckingWorkbench({
         </form>
       )}
       <nav className={styles.tabs} aria-label={text("财务视图", "Vues financières")}>
-        {workArea === "cimac" && (
-          <Link href={`${base}/finance`}>{text("客户总账", "Comptes clients")}</Link>
-        )}
         {(
           [
             ["ledger", text("收支流水", "Écritures")],
@@ -329,12 +320,6 @@ function FinanceCheckingWorkbench({
               {text("完整筛选 CSV", "Résultats filtrés CSV")}
             </a>
           </div>
-          {exportActions ? (
-            <details>
-              <summary>{text("专项导出与口径说明", "Exports spécialisés et périmètres")}</summary>
-              {exportActions}
-            </details>
-          ) : null}
         </section>
       )}
       {reviewing ? (
@@ -602,7 +587,6 @@ function FinanceCheckingWorkbench({
                       )}
                 </p>
                 <FinanceWorkbenchTable
-                  workArea={workArea}
                   result={result}
                   query={query}
                   locale={locale}
@@ -615,7 +599,6 @@ function FinanceCheckingWorkbench({
               </section>
               <div ref={inspector} className={styles.inspector}>
                 <FinanceWorkbenchInspector
-                  workArea={workArea}
                   row={selected}
                   kind={query.kind}
                   locale={locale}
@@ -631,12 +614,10 @@ function FinanceCheckingWorkbench({
                 "La synthèse couvre tous les résultats, pas seulement la page. Un paiement ne se compte qu’une fois ; écritures, encaissements, imputations et dépôts restent distincts.",
               )}
             </p>
-            {workArea !== "cimac" && (
-              <Link href={`${base}/daily-rentals/receipts`} className={styles.relatedLink}>
-                {text("日租历史收款与增长分析", "Historique des encaissements courts séjours")}
-                <ArrowUpRight size={13} aria-hidden="true" />
-              </Link>
-            )}
+            <Link href={`${base}/daily-rentals/receipts`} className={styles.relatedLink}>
+              {text("日租历史收款与增长分析", "Historique des encaissements courts séjours")}
+              <ArrowUpRight size={13} aria-hidden="true" />
+            </Link>
           </>
         )
       )}

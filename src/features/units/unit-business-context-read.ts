@@ -70,13 +70,17 @@ export async function readUnitBusinessContext(
   const unit = unitResult.data as { id: string; building_id: string };
   const buildingResult = await client
     .from("buildings")
-    .select("id,project_id")
+    .select("id,project_id,project:projects!inner(code)")
     .eq("id", unit.building_id)
     .maybeSingle();
   if (buildingResult.error) throw new UnitBusinessContextError();
-  const building = buildingResult.data as { id: string; project_id: string } | null;
+  const building = buildingResult.data as {
+    id: string;
+    project_id: string;
+    project: { code: string };
+  } | null;
   if (
-    !building ||
+    building?.project?.code !== "SACSI" ||
     (scope?.building && building.id !== scope.building) ||
     (scope?.project && building.project_id !== scope.project)
   )

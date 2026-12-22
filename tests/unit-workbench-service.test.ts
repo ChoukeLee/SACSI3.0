@@ -185,7 +185,8 @@ describe("bounded asset workbench reads", () => {
         call.filters.some(([key, value]) => key === "building_id" && value === building),
       ),
     ).toBe(true);
-    expect(result.buildings[1].allows_sale).toBe(false);
+    expect(result.buildings.map((row) => row.id)).toEqual([building]);
+    expect(result.buildings[0].allows_sale).toBe(true);
   });
   it("paginates with stable numeric asset order without truncating the scope total", async () => {
     const result = await readUnitWorkbench(client(), { view: "list", page: "3" });
@@ -266,6 +267,12 @@ describe("bounded asset workbench reads", () => {
     expect(result.summary.unverified).toBe(2);
   });
   it("resolves an asset-only deep link to its exact authorized building", async () => {
+    tables.buildings[1] = {
+      ...tables.buildings[1],
+      project_id: project,
+      project: tables.buildings[0].project,
+      code: "SACSI8",
+    };
     tables.units.push(unit(900, { building_id: otherBuilding }));
     tables.unit_operational_position.push({
       ...tables.unit_operational_position[0],
@@ -275,7 +282,15 @@ describe("bounded asset workbench reads", () => {
     const result = await readUnitWorkbench(client(), { unit: uuid(1000) });
     expect(result.building?.id).toBe(otherBuilding);
     expect(result.selected?.unit.id).toBe(uuid(1000));
-    expect(result.query.project).toBe(otherProject);
+    expect(result.query.project).toBe(project);
+  });
+  it("excludes a retired project from deep links and every asset selector", async () => {
+    tables.units.push(unit(900, { building_id: otherBuilding }));
+    const result = await readUnitWorkbench(client(), { unit: uuid(1000) });
+    expect(result.buildings.map((row) => row.id)).toEqual([building]);
+    expect(result.selected).toBeNull();
+    expect(result.scopeUnavailable).toBe(true);
+    expect(result.rows).toEqual([]);
   });
   it("does not replace a wrong-scope or inaccessible asset with the first asset", async () => {
     const result = await readUnitWorkbench(client(), { building: otherBuilding, unit: uuid(100) });

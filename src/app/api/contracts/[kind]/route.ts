@@ -29,15 +29,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
         id = search.get("contractId") ?? undefined;
       const workArea = search.get("workspace") ?? "sacsi";
       const roomOverview = search.get("roomOverview");
-      if (workArea === "cimac" && !["admin", "boss", "finance", "rental_sales"].includes(user.role))
-        throw new WorkspaceReadError(403);
       search.delete("mode");
       search.delete("contractId");
       search.delete("workspace");
       search.delete("roomOverview");
       if (
-        (workArea !== "sacsi" && workArea !== "cimac") ||
-        (workArea === "cimac" && kind !== "lease") ||
+        workArea !== "sacsi" ||
         !["list", "scope", "detail", "context"].includes(mode) ||
         (roomOverview !== null && (roomOverview !== "1" || mode !== "context")) ||
         (mode === "detail" ? !id || !/^[0-9a-f-]{36}$/i.test(id) : Boolean(id))

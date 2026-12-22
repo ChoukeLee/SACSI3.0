@@ -2,8 +2,19 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
+
+// A middleware response must not mask a page or export still present in the build.
+const builtRoutes = JSON.parse(await readFile(".next/server/app-paths-manifest.json", "utf8"));
+assert.deepEqual(
+  Object.keys(builtRoutes).filter((key) =>
+    /^\/(?:fr\/)?cimac(?:\/|$)|^\/api\/finance\/cimac-export(?:\/|$)/i.test(key),
+  ),
+  [],
+  "Retired workspace routes must be absent from the application bundle",
+);
 
 const host = "127.0.0.1";
 const socket = createServer().listen(0, host);
@@ -50,8 +61,6 @@ try {
     "/reports",
     "/asset-operations",
     "/customers",
-    "/cimac",
-    "/cimac/apartments",
     "/settings/audit-logs",
   ];
   for (const locale of ["", "/fr"]) {
@@ -63,6 +72,19 @@ try {
       assert.equal(location.searchParams.get("redirect"), locale + path);
       await response.body?.cancel();
     }
+  }
+  const retiredWorkspacePaths = [
+    "/cimac",
+    "/fr/cimac",
+    "/cimac/apartments?room=216",
+    "/fr/cimac/contracts",
+    "/api/finance/cimac-export",
+  ];
+  for (const path of retiredWorkspacePaths) {
+    const response = await get(path);
+    assert.equal(response.status, 410, path);
+    assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+    await response.body?.cancel();
   }
   const retiredRoutes = [
     ["GET", "/api/operator/v1/booking-operations/status"],
@@ -132,6 +154,7 @@ try {
       login: 200,
       protectedPaths: 2 * pages.length,
       retired: 410,
+      retiredWorkspacePaths: retiredWorkspacePaths.length,
       endpoints: retiredRoutes.length,
       inbox: 401,
     }),

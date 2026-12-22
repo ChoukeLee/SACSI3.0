@@ -14,7 +14,6 @@ import { isManagedLeaseUnit, type LeaseUnitRow } from "./lease-list-model";
 export type LeaseCreation = Omit<Parameters<typeof createLeaseContract>[0], "requestId">;
 export interface LeaseCreationSeed {
   unitId: string;
-  customerId: string;
 }
 type Props = LeaseFormProps<LeaseCreation> & {
   seed: LeaseCreationSeed;
@@ -22,7 +21,6 @@ type Props = LeaseFormProps<LeaseCreation> & {
   customers: CustomerRow[];
   buildingMap: ReadonlyMap<string, LeaseBuilding>;
   canRecordFinance: boolean;
-  workArea: "sacsi" | "cimac";
 };
 const paymentCycles = ["monthly", "quarterly", "semiannual", "annual"];
 export function LeaseCreatePanel({
@@ -31,7 +29,6 @@ export function LeaseCreatePanel({
   customers,
   buildingMap,
   canRecordFinance,
-  workArea,
   locale,
   saving,
   error,
@@ -41,7 +38,7 @@ export function LeaseCreatePanel({
 }: Props) {
   const t = dictionaries[locale].leases;
   const [fUnitId, setFUnitId] = useState(seed.unitId);
-  const [fCustomerId, setFCustomerId] = useState(seed.customerId);
+  const [fCustomerId, setFCustomerId] = useState("");
   const [fStartDate, setFStartDate] = useState("");
   const [fEndDate, setFEndDate] = useState("");
   const [fCycle, setFCycle] = useState("monthly");
@@ -58,7 +55,6 @@ export function LeaseCreatePanel({
     [fUnitId, availableUnits],
   );
   const isNewSacsiApartment =
-    workArea === "sacsi" &&
     !!selectedNewUnit &&
     buildingMap.get(selectedNewUnit.building_id)?.project?.code === "SACSI" &&
     (selectedNewUnit.asset_subtype === "apartment" ||
@@ -94,13 +90,7 @@ export function LeaseCreatePanel({
   return (
     <PanelShell
       onClose={closeOperation}
-      title={
-        workArea === "sacsi"
-          ? locale === "zh"
-            ? "登记租赁"
-            : "Enregistrer une location"
-          : t.form.newContract
-      }
+      title={locale === "zh" ? "登记租赁" : "Enregistrer une location"}
     >
       <div className="space-y-4">
         <div>

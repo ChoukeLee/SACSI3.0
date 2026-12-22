@@ -16,12 +16,23 @@ export interface UnitAuditLogEntry {
   created_at: string;
 }
 
+async function isSacsiUnit(supabase: Awaited<ReturnType<typeof createClient>>, unitId: string) {
+  const { data, error } = await supabase
+    .from("units")
+    .select("id,building:buildings!inner(project:projects!inner(code))")
+    .eq("id", unitId)
+    .eq("building.project.code", "SACSI")
+    .maybeSingle<{ id: string; building: { project: { code: string } } }>();
+  return !error && data?.id === unitId && data.building?.project?.code === "SACSI";
+}
+
 export async function getUnitAuditLogs(unitId: string): Promise<UnitAuditLogEntry[]> {
   const user = await getCurrentUser();
   if (!user || !["admin", "finance", "boss", "rental_sales"].includes(user.role))
     throw new Error("UnitAuditUnavailable");
 
   const supabase = await createClient();
+  if (!(await isSacsiUnit(supabase, unitId))) throw new Error("UnitAuditUnavailable");
   const data = await fetchAllPages<UnitAuditLogEntry>(
     (from, to) =>
       supabase
@@ -53,6 +64,8 @@ export async function updateUnitStatus(
   if (!manualStatuses.includes(status))
     return { success: false, error: "请使用对应业务流程修改入住、保洁或合同状态。" };
   const supabase = await createClient();
+  if (!(await isSacsiUnit(supabase, unitId)))
+    return { success: false, error: "房源不存在或当前无权修改。" };
   const { error } = await supabase.rpc("set_unit_condition_rpc", {
     p_unit_id: unitId,
     p_condition: status === "available" ? "normal" : status,
@@ -75,7 +88,5 @@ export async function updateUnitStatus(
   revalidatePath("/fr/daily-rentals");
   revalidatePath(`/units/${unitId}`);
   revalidatePath(`/fr/units/${unitId}`);
-  revalidatePath("/cimac", "layout");
-  revalidatePath("/fr/cimac", "layout");
   return { success: true };
 }

@@ -95,9 +95,9 @@ describe("contract-level signed correction attribution", () => {
           : { income: 0, expense: 0, net: 0 },
       );
       const data = workspaceFixture({ payments: decoded, paymentCount: 2 }, undefined, "detail");
-      expect(
-        decodeWorkspace(data, "lease", data.query, "detail", workspaceContract).payments,
-      ).toHaveLength(2);
+      expect(() =>
+        decodeWorkspace(data, "lease", data.query, "detail", workspaceContract),
+      ).toThrow();
     },
   );
   it.each([
@@ -246,12 +246,9 @@ describe("one actual receipt with explicit contract-attributed cash", () => {
     ).toEqual([]);
   });
 
-  it("survives the real client workspace decoder without fabricating contract source or payment amount", () => {
+  it("rejects even valid historical allocations in the active contract workspace", () => {
     const data = workspaceFixture({ payments: [payment()], paymentCount: 1 }, undefined, "detail");
-    const result = decodeWorkspace(data, "lease", data.query, "detail", workspaceContract);
-    expect(result.payments[0].source_id).toBe(workspaceCustomer);
-    expect(result.payments[0].amount).toBe(640000);
-    expect(summarizeContractCash(result.payments).income).toBe(600000);
+    expect(() => decodeWorkspace(data, "lease", data.query, "detail", workspaceContract)).toThrow();
     const wrongContract = structuredClone(data);
     (wrongContract.payments[0] as CimacContractPayment).cimac_contract_allocation.contractId =
       id(3);

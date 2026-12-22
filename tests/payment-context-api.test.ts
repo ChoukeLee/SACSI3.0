@@ -1,17 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-const mocks = vi.hoisted(() => ({ user: vi.fn(), rpc: vi.fn() }));
+const mocks = vi.hoisted(() => ({ user: vi.fn(), rpc: vi.fn(), from: vi.fn() }));
 vi.mock("@/lib/auth", async (original) => ({
   ...(await original<typeof import("@/lib/auth")>()),
   getCurrentUser: mocks.user,
 }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => ({ rpc: mocks.rpc })) }));
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: vi.fn(async () => ({ rpc: mocks.rpc, from: mocks.from })),
+}));
 import { GET, POST } from "@/app/api/finance/payment-context/[paymentId]/route";
 import { parsePaymentContextConfirmation } from "@/features/finance/payment-context";
 const paymentId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const context = { params: Promise.resolve({ paymentId }) };
 const url = `https://sacsi.example/api/finance/payment-context/${paymentId}`;
+const buildingId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const building = {
+  id: buildingId,
+  project_id: paymentId,
+  project: { id: paymentId, code: "SACSI", is_active: true },
+};
 const payload = {
+  buildingId,
   paymentId,
   paymentDate: "2026-10-15",
   amount: 100,
@@ -39,6 +48,11 @@ const post = (body: unknown = confirmation, origin = "https://sacsi.example") =>
   });
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.from.mockReturnValue({
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    maybeSingle: async () => ({ data: building, error: null }),
+  });
   mocks.user.mockResolvedValue({ id: paymentId, role: "admin" });
   mocks.rpc.mockResolvedValue({ data: payload, error: null });
 });
@@ -52,6 +66,22 @@ describe("payment facts endpoint", () => {
       expect((await POST(post(), context)).status).toBe(403);
     }
     expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+  it("refuses payment reads and confirmations for retired projects", async () => {
+    mocks.from.mockReturnValue({
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: async () => ({
+        data: { ...building, project: { ...building.project, code: "CIMAC" } },
+        error: null,
+      }),
+    });
+    expect((await GET(new Request(url), context)).status).toBe(404);
+    expect((await POST(post(), context)).status).toBe(404);
+    expect(mocks.rpc.mock.calls.map((call) => call[0])).toEqual([
+      "payment_context_read_rpc",
+      "payment_context_read_rpc",
+    ]);
   });
   it("boss is read-only and original currency is retained", async () => {
     mocks.user.mockResolvedValue({ role: "boss" });

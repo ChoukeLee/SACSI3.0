@@ -59,9 +59,6 @@ describe("workbench return destinations", () => {
     `/units/${record}?view=history`,
     `/fr/customers/${record}`,
     "/daily-rentals/receipts?dateFrom=2026-10-01",
-    "/management?project=CIMAC",
-    "/cimac/apartments?floor=2&room=216&tab=fees",
-    "/fr/cimac/apartments?floor=4&room=414&tab=room",
     "/finance?kind=receivables&outstandingOnly=true",
   ])("accepts an existing business page %s", (path) => {
     expect(safeWorkbenchReturnTo(path)).toBe(
@@ -76,6 +73,10 @@ describe("workbench return destinations", () => {
   });
 
   it.each([
+    "/management?project=CIMAC",
+    "/cimac/apartments?floor=2&room=216&tab=fees",
+    "/fr/cimac/apartments?floor=4&room=414&tab=room",
+    "/leases?project=33c1528b-6c2f-45fd-bbf1-92863765809a",
     null,
     undefined,
     ["/units"],

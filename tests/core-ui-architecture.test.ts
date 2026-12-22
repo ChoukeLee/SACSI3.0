@@ -47,15 +47,15 @@ describe("core UI architecture", () => {
     expect(leaseFrame).toContain("<OperationalPage");
     expect(lease).toContain("<LeaseWorkbenchFrame");
     expect(lease).toContain("<RightDrawer");
-    expect(lease).toContain("<LeaseWorkbenchTable");
+    expect(lease).toContain("<LeaseRoomOverview");
     expect(lease).toContain("<LeaseWorkbenchInspector");
     expect(
-      /useLeaseWorkbenchPreview\(\s*workspace\.query,\s*previewId,\s*previewSelection\?\.version,\s*workArea\s*,?\s*\)/.test(
+      /useLeaseWorkbenchPreview\(\s*workspace\.query,\s*previewId,\s*previewSelection\?\.version\s*,?\s*\)/.test(
         lease,
       ),
     ).toBe(true);
-    expect(lease).toContain("onSelect={selectPreview}");
-    expect(lease).toContain("onOpen={openDetail}");
+    expect(lease).toContain("onSelectUnit={selectRoom}");
+    expect(lease).toContain("onSelectRecord={(row) => openDetail(row.id)}");
     expect(sale).toContain("<OperationalPage");
     expect(sale).toContain("<SaleRoomOverview");
     expect(sale).toContain("onSelectRecord={(row) => selectPreview(row.id)}");

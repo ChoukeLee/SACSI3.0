@@ -1,3 +1,4 @@
+import { readSacsiFinanceProject } from "@/features/finance/finance-project-scope";
 import { getCurrentUser, hasPermission } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { decodeReportResult } from "@/features/reports/report-data";
@@ -37,14 +38,8 @@ async function exportReport(request: Request) {
   }
 
   const supabase = await createClient();
-  const project = await supabase
-    .from("projects")
-    .select("id")
-    .eq("id", query.projectId)
-    .eq("is_active", true)
-    .maybeSingle();
-  if (project.error) return failure("Export unavailable", 503);
-  if (!project.data) return failure("Forbidden", 403);
+  if ((await readSacsiFinanceProject(supabase)) !== query.projectId)
+    return failure("Forbidden", 403);
   const { data, error } = await supabase.rpc("finance_read_rpc", {
     p_kind: query.kind,
     p_filters: reportFinanceFilters(query),

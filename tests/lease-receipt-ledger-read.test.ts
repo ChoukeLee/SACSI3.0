@@ -59,7 +59,7 @@ type Reply = {
   count: number | null;
   error: { message: string } | null;
 };
-function client(data = detail(), rows = [ledger()]) {
+function client(data = detail(), rows = [ledger()], scopeBuildings = data.buildings) {
   const calls: { ids: string[]; start: number; end: number }[] = [];
   const page = vi.fn(async (ids: string[], start: number, end: number): Promise<Reply> => {
     calls.push({ ids, start, end });
@@ -75,7 +75,7 @@ function client(data = detail(), rows = [ledger()]) {
       const chain = {
         select: () => chain,
         eq: () => chain,
-        order: async () => ({ data: data.buildings, error: null }),
+        order: async () => ({ data: scopeBuildings, error: null }),
       };
       return chain;
     }
@@ -130,7 +130,7 @@ it("reads historical selected receipts in complete stable pages and bounded paym
   expect(db.from.mock.calls.every(([table]) => table === "ledger_entries")).toBe(true);
 });
 
-it("only adds evidence reads for selected SACSI legacy receipts, preserving existing CIMAC projection", async () => {
+it("only adds evidence for selected SACSI legacy receipts and rejects retired projects before reading receipts", async () => {
   const data = detail();
   data.payments[0].source_type = "lease_rent";
   const db = client(data);
@@ -139,25 +139,18 @@ it("only adds evidence reads for selected SACSI legacy receipts, preserving exis
   const cimac = detail();
   cimac.buildings[0].project!.code = "CIMAC";
   const park = client(cimac);
-  const result = await readWorkspace(
-    park as never,
-    "lease",
-    cimac.query,
-    "detail",
-    workspaceContract,
-    "cimac",
-  );
-  expect(result.leaseReceiptLedger).toBeUndefined();
+  await expect(
+    readWorkspace(park as never, "lease", cimac.query, "detail", workspaceContract, "sacsi"),
+  ).rejects.toMatchObject({ status: 403 });
   expect(park.from.mock.calls.map(([table]) => table)).toEqual(["buildings"]);
-  expect(park.rpc).toHaveBeenCalledWith("cimac_lease_collection_projection_rpc", {
-    p_contract_id: workspaceContract,
-  });
+  expect(park.rpc).not.toHaveBeenCalled();
 });
 
 it("uses the validated explicit SACSI boundary when optional RPC project metadata is absent", async () => {
   const data = detail();
+  const scopeBuildings = structuredClone(data.buildings);
   Reflect.deleteProperty(data.buildings[0], "project");
-  const db = client(data);
+  const db = client(data, [ledger()], scopeBuildings);
   const result = await readWorkspace(
     db as never,
     "lease",

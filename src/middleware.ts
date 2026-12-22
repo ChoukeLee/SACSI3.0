@@ -21,6 +21,20 @@ type CookieOptions = {
 };
 
 export async function middleware(request: NextRequest) {
+  // Expired bookmarks and old export clients must not select a different project.
+  if (
+    /^\/(?:fr\/)?cimac(?:\/|$)|^\/api\/finance\/cimac-export(?:\/|$)/i.test(
+      request.nextUrl.pathname,
+    )
+  ) {
+    return new NextResponse("Workspace retired", {
+      status: 410,
+      headers: {
+        "Cache-Control": "private, no-store",
+        "Content-Type": "text/plain; charset=utf-8",
+      },
+    });
+  }
   const timing = createRequestTiming();
   const started = performance.now();
   let response = NextResponse.next({ request });
@@ -110,6 +124,7 @@ export const config = {
     "/management/:path*",
     "/asset-operations/:path*",
     "/cimac/:path*",
+    "/api/finance/cimac-export/:path*",
     "/units/:path*",
     "/daily-rentals/:path*",
     "/leases/:path*",

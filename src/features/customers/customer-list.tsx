@@ -45,7 +45,7 @@ type FormMode = { type: "add" } | { type: "edit"; customer: CustomerRow } | null
 type CustomerSegment = "all" | "lease" | "sale" | "daily" | "blacklisted";
 type CustomerGroup = "lease" | "sale" | "daily" | "uncategorized" | "blacklisted";
 
-export function CustomerList({ customers, customerSegments, customerProjectSegments, customerRooms, customerBuildings, buildingOptions, customerLastActivity, locale, showHeader = true, canEdit = true }: CustomerListProps) {
+export function CustomerList({ customers, customerSegments, customerProjectSegments, customerRooms: rawRooms, customerBuildings, buildingOptions, customerLastActivity, locale, showHeader = true, canEdit = true }: CustomerListProps) {
   const [optimisticCustomers, setOptimisticCustomers] = useState<CustomerRow[]>(customers);
   const [search, setSearch] = useState("");
   const [segment, setSegment] = useState<CustomerSegment>("all");
@@ -68,14 +68,18 @@ export function CustomerList({ customers, customerSegments, customerProjectSegme
     setOptimisticCustomers(customers);
   }, [customers]);
 
+  // Legacy room strings carry no project id. Do not display or search mixed lists.
+  const customerRooms = useMemo(() => Object.fromEntries(
+    Object.entries(rawRooms ?? {}).filter(([id]) => !(customerBuildings?.[id] ?? []).some(
+      (building) => building.project && building.project.code !== "SACSI"
+    ))
+  ), [rawRooms, customerBuildings]);
   const projects = useMemo(() => {
     const byId = new Map<string, NonNullable<CustomerBuildingSummary["project"]>>();
     for (const building of buildingOptions ?? []) {
-      if (building.project) byId.set(building.project.id, building.project);
+      if (building.project?.code === "SACSI") byId.set(building.project.id, building.project);
     }
-    return [...byId.values()].sort((a, b) =>
-      Number(b.code === "SACSI") - Number(a.code === "SACSI") || a.code.localeCompare(b.code)
-    );
+    return [...byId.values()];
   }, [buildingOptions]);
   const hasUnassigned = optimisticCustomers.some((customer) =>
     !(customerBuildings?.[customer.id] ?? []).some((building) => building.project)
@@ -84,12 +88,11 @@ export function CustomerList({ customers, customerSegments, customerProjectSegme
     ? projectFilter
     : projects.find((project) => project.id === projectFilter)?.id ?? projects[0]?.id ?? "";
   const projectBuildings = useMemo(() => (buildingOptions ?? []).filter((building) =>
-    !activeProject || (activeProject === "__unassigned__" ? !building.project : building.project?.id === activeProject)
+    !activeProject || activeProject === "__unassigned__" ? !building.project : building.project?.id === activeProject
   ), [buildingOptions, activeProject]);
   const projectCustomers = useMemo(() => optimisticCustomers.filter((customer) => {
     const buildings = customerBuildings?.[customer.id] ?? [];
-    if (!activeProject) return true;
-    if (activeProject === "__unassigned__") return !buildings.some((building) => building.project);
+    if (!activeProject || activeProject === "__unassigned__") return !buildings.some((building) => building.project);
     return buildings.some((building) => building.project?.id === activeProject);
   }), [optimisticCustomers, customerBuildings, activeProject]);
   const activeBuildingFilter = projectBuildings.some((building) => building.id === buildingFilter) ? buildingFilter : "__all__";
@@ -192,9 +195,9 @@ export function CustomerList({ customers, customerSegments, customerProjectSegme
     );
   }, [filteredBase, customerBuildings, activeBuildingFilter]);
 
-  const selected = selectedId ? optimisticCustomers.find((c) => c.id === selectedId) : null;
+  const selected = selectedId ? projectCustomers.find((c) => c.id === selectedId) : null;
   const selectedRooms = selected ? [...((customerRooms ?? {})[selected.id] ?? [])].sort(compareUnitNo) : [];
-  const selectedBuildings = selected ? (customerBuildings?.[selected.id] ?? []) : [];
+  const selectedBuildings = selected ? (customerBuildings?.[selected.id] ?? []).filter((building) => projectBuildings.some((item) => item.id === building.id)) : [];
 
   const customerTypeLabel = (c: CustomerRow) => {
     if (c.is_blacklisted) return locale === "zh" ? "黑名单" : "Liste noire";
@@ -406,7 +409,7 @@ export function CustomerList({ customers, customerSegments, customerProjectSegme
     const isStable = hasLease || hasSale;
     const rooms = [...((customerRooms ?? {})[c.id] ?? [])].sort(compareUnitNo);
     const buildings = (customerBuildings?.[c.id] ?? []).filter((building) =>
-      !activeProject || (activeProject === "__unassigned__" ? !building.project : building.project?.id === activeProject)
+      !activeProject || activeProject === "__unassigned__" ? !building.project : building.project?.id === activeProject
     );
 
     return (
@@ -488,7 +491,7 @@ export function CustomerList({ customers, customerSegments, customerProjectSegme
             <SegmentedControl value={activeProject} onChange={changeProject}
               ariaLabel={locale === "zh" ? "项目切换" : "Choix du projet"}
               items={[
-                ...projects.map((project) => ({ value: project.id, label: project.code === "SACSI" ? (locale === "zh" ? "公寓项目" : "Résidences SACSI") : project.code === "CIMAC" ? (locale === "zh" ? "科建建材城" : "CIMAC") : project.label })),
+                ...projects.map((project) => ({ value: project.id, label: locale === "zh" ? "公寓项目" : "Résidences SACSI" })),
                 ...(hasUnassigned ? [{ value: "__unassigned__", label: locale === "zh" ? "未归属项目" : "Projet non affecté" }] : []),
               ]} />
           </div>

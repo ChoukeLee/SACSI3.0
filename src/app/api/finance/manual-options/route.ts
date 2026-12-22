@@ -1,3 +1,4 @@
+import { readSacsiFinanceProject } from "@/features/finance/finance-project-scope";
 import { getCurrentUser, hasPermission } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAllPages } from "@/lib/supabase/fetch-all";
@@ -31,12 +32,15 @@ export async function GET(request: Request) {
     const projectId = search.get("projectId")?.toLowerCase() ?? null;
     const buildingId = search.get("buildingId")?.toLowerCase() ?? null;
     const client = await createClient();
+    const authorizedProjectId = await readSacsiFinanceProject(client);
+    if (!authorizedProjectId || (projectId && projectId !== authorizedProjectId))
+      return failure("manualEntryScopeNotFound", 404);
     const buildings = await fetchAllPages<Building>((from, to) => {
       let query = client
         .from("buildings")
         .select("id,project_id,display_name,code", { count: "exact" })
-        .eq("is_active", true);
-      if (projectId) query = query.eq("project_id", projectId);
+        .eq("is_active", true)
+        .eq("project_id", authorizedProjectId);
       if (buildingId) query = query.eq("id", buildingId);
       return query.order("id").range(from, to);
     }, "manual entry buildings");
@@ -48,7 +52,7 @@ export async function GET(request: Request) {
         (building) =>
           !uuid.test(building.id) ||
           !uuid.test(building.project_id) ||
-          (projectId && building.project_id !== projectId) ||
+          building.project_id !== authorizedProjectId ||
           (buildingId && building.id !== buildingId),
       ) ||
       new Set(buildings.map((building) => building.id)).size !== buildings.length
