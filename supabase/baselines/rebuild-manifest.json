@@ -379,6 +379,10 @@
       "sha256": "ee119b49d20447a766fce86e26dc6a5643a2bfd29ca7d6ca826da1f05304fbed"
     },
     {
+      "file": "20261217113140_missing_rent_periods_sdk_collection.sql",
+      "sha256": "d420fbafc13d3f4b77b2dbaf495e699c5a9986e35a640201f3cc9f27fd4b952b"
+    },
+    {
       "file": "20261222142810_sacsi_customer_archive_boundary.sql",
       "sha256": "9358c3bc4491f3717574e17184210c9879b5c38b3ed99b307c8f7e81911e6948"
     },
