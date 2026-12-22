@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { DateInput } from "@/components/ui/date-input";
 import type { DailyBookingRow } from "@/types/database";
 import { addDays, formatDailyRentalError } from "./booking-presentation";
+import { businessDate } from "./receipt-analysis-query";
 import {
   checkOut,
   extendStay,
@@ -58,7 +59,7 @@ export function BookingInHouseActions({
   const t = dictionaries[locale].dailyRentals;
   const toN = (s: string) => parseInt(s, 10) || 0;
   const formatError = (message?: string | null) => formatDailyRentalError(message, locale);
-  const [actualCheckOut, setActualCheckOut] = useState(new Date().toISOString().slice(0, 10));
+  const [actualCheckOut, setActualCheckOut] = useState(() => businessDate());
   const [discountAmount, setDiscountAmount] = useState("");
   const [discountReason, setDiscountReason] = useState("");
   const [extendDays, setExtendDays] = useState("1");

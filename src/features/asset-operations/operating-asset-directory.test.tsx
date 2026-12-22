@@ -40,7 +40,7 @@ function asset(overrides: Partial<AssetOperationAsset> = {}): AssetOperationAsse
     code: "TEST-GUOJI",
     name: "国基仓库（原表国基租金）",
     group: "独立仓库",
-    verification: "pending",
+    verification: "verified",
     sourceRefs: [`${workbook}|range:A77:G77`, "用户于2026-11-09确认独立仓库"],
     monthlyRentNative: null,
     rentCurrency: null,
@@ -63,7 +63,7 @@ function entry(overrides: Partial<Entry> = {}): Entry {
     cashDate: "2026-10-02",
     periodStart: "2026-07-01",
     periodEnd: "2026-09-30",
-    verification: "pending",
+    verification: "verified",
     recognitionMethod: "unallocated",
     sourceRef: octoberSource,
     description: "原表为国基仓库租金。后续领取按原记录另核。",
@@ -100,7 +100,6 @@ function directory(
     { projectId, assets, entries, canWrite: false },
     {
       sacsiProjectId: projectId,
-      applyExcelConfirmation: true,
       leaseEvidence,
       today,
     },
@@ -296,7 +295,7 @@ it("only shows confirmed, completed rent periods as operating asset history", as
   const data = directory(
     [asset()],
     [
-      entry({ id: "pending", sourceRef: "unreviewed source" }),
+      entry({ id: "pending", sourceRef: "unreviewed source", verification: "pending" }),
       entry({ id: "voided", voidedAt: today }),
       entry({ id: "future", periodEnd: "2027-02-28" }),
       entry({ id: "nonrent", category: "property_fee" }),
@@ -867,6 +866,7 @@ it("shows site counts alongside compact unit rows and keeps financial details ac
       }),
       entry({
         id: "warehouse-pending",
+        verification: "pending",
         assetId: review.id,
         cashDate: "2026-11-05",
         periodStart: "2026-11-01",

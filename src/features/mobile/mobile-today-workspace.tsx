@@ -11,7 +11,6 @@ import { MobileStatsBar } from "./mobile-stats-bar";
 import { MobileRoomCard } from "./mobile-room-card";
 import { MobileRoomDrawer } from "./mobile-room-drawer";
 import { ConfirmDialog } from "./confirm-dialog";
-import { OperationStatusBanner } from "@/components/operation-status-banner";
 import {
   computeRoomStates,
   getOccupiedRooms,
@@ -22,13 +21,13 @@ import {
   type RoomDisplayStatus,
 } from "./room-state";
 import { checkOut, completeCleaning } from "@/features/daily-rentals/actions";
-import {
-  useBackgroundOperationStatus,
-  useOptimisticOperation,
-} from "@/hooks/use-optimistic-operation";
+import { useOptimisticOperation } from "@/hooks/use-optimistic-operation";
 import { notifyDailyDataChanged } from "@/features/daily-rentals/daily-read-invalidation";
+import { businessDate } from "@/features/daily-rentals/receipt-analysis-query";
+import { formatDailyRentalError } from "@/features/daily-rentals/booking-presentation";
 
 interface MobileTodayWorkspaceProps {
+  suspended?: boolean;
   dailyUnits: UnitRow[];
   bookings: DailyBookingRow[];
   customers: CustomerRow[];
@@ -45,6 +44,7 @@ interface MobileTodayWorkspaceProps {
 }
 
 export function MobileTodayWorkspace({
+  suspended = false,
   dailyUnits,
   bookings,
   customers,
@@ -56,7 +56,7 @@ export function MobileTodayWorkspace({
 }: MobileTodayWorkspaceProps) {
   const t = dictionaries[locale].mobile;
   const router = useRouter();
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = businessDate();
   const [optimisticCompletedCleaningIds, setOptimisticCompletedCleaningIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -129,18 +129,48 @@ export function MobileTodayWorkspace({
   const [checkoutTarget, setCheckoutTarget] = useState<RoomState | null>(null);
   const [cleaningTarget, setCleaningTarget] = useState<RoomState | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
-  const { operation: backgroundOperation, reportOperation: reportBackgroundOperation } =
-    useBackgroundOperationStatus();
+  const [actionError, setActionError] = useState("");
+  // A focus refresh can replace a room's guest. Never transfer a draft or
+  // retained confirmation from the old guest/task to the new one.
+  const currentRoom = (previous: RoomState | null) =>
+    previous &&
+    roomStates.find(
+      (item) =>
+        item.unit.id === previous.unit.id &&
+        item.booking?.id === previous.booking?.id &&
+        item.booking?.status === previous.booking?.status &&
+        item.cleaningTask?.id === previous.cleaningTask?.id,
+    );
+  const drawerRoom = currentRoom(selectedRoom);
+  const checkoutRoom = currentRoom(checkoutTarget);
+  const cleaningRoom = currentRoom(cleaningTarget);
+  useEffect(() => {
+    if (suspended) return;
+    if (selectedRoom && !drawerRoom) {
+      setSelectedRoom(null);
+      setDrawerOpen(false);
+    }
+    if (checkoutTarget && !checkoutRoom) setCheckoutTarget(null);
+    if (cleaningTarget && !cleaningRoom) setCleaningTarget(null);
+  }, [
+    suspended,
+    selectedRoom,
+    drawerRoom,
+    checkoutTarget,
+    checkoutRoom,
+    cleaningTarget,
+    cleaningRoom,
+  ]);
   const { runOptimisticOperation } = useOptimisticOperation({
     setBusy: setActionLoading,
     onRefresh: () => {
       notifyDailyDataChanged(dailyUnits[0]?.building_id);
       router.refresh();
     },
-    onError: () => notifyDailyDataChanged(dailyUnits[0]?.building_id),
-    reportBackgroundOperation: (label, state) => {
-      if (state === "failed") notifyDailyDataChanged(dailyUnits[0]?.building_id);
-      reportBackgroundOperation(label, state);
+    clearErrors: () => setActionError(""),
+    onError: (message) => {
+      setActionError(formatDailyRentalError(message, locale));
+      notifyDailyDataChanged(dailyUnits[0]?.building_id);
     },
   });
 
@@ -188,6 +218,7 @@ export function MobileTodayWorkspace({
 
   const handleCheckOut = useCallback(
     (room: RoomState) => {
+      setActionError("");
       if (!readOnly) setCheckoutTarget(room);
     },
     [readOnly],
@@ -195,29 +226,25 @@ export function MobileTodayWorkspace({
 
   const handleCompleteCleaning = useCallback(
     (room: RoomState) => {
+      setActionError("");
       if (!readOnly) setCleaningTarget(room);
     },
     [readOnly],
   );
 
   const executeCheckOut = useCallback(async () => {
-    if (readOnly || !checkoutTarget?.booking) return;
-    const target = checkoutTarget;
+    if (readOnly || suspended || actionLoading || !checkoutRoom?.booking) return;
+    const target = checkoutRoom;
     await runOptimisticOperation(
       dictionaries[locale].mobile.actions.checkOut,
-      async () => {
-        await checkOut(target.booking!.id, {});
-      },
-      {
-        background: true,
-        release: () => setCheckoutTarget(null),
-      },
+      () => checkOut(target.booking!.id, {}),
+      { onSuccess: () => setCheckoutTarget(null) },
     );
-  }, [checkoutTarget, locale, readOnly, runOptimisticOperation]);
+  }, [checkoutRoom, locale, readOnly, suspended, actionLoading, runOptimisticOperation]);
 
   const executeCleaning = useCallback(async () => {
-    if (readOnly || !cleaningTarget?.cleaningTask) return;
-    const target = cleaningTarget;
+    if (readOnly || suspended || actionLoading || !cleaningRoom?.cleaningTask) return;
+    const target = cleaningRoom;
     await runOptimisticOperation(
       dictionaries[locale].mobile.actions.completeCleaning,
       async () => {
@@ -231,14 +258,20 @@ export function MobileTodayWorkspace({
         }
         return result;
       },
-      {
-        background: true,
-        release: () => setCleaningTarget(null),
-      },
+      { onSuccess: () => setCleaningTarget(null) },
     );
-  }, [applyCompletedCleaning, cleaningTarget, locale, readOnly, runOptimisticOperation]);
+  }, [
+    applyCompletedCleaning,
+    cleaningRoom,
+    locale,
+    readOnly,
+    suspended,
+    actionLoading,
+    runOptimisticOperation,
+  ]);
 
   const todayFormatted = new Date().toLocaleDateString(locale === "fr" ? "fr-FR" : "zh-CN", {
+    timeZone: "Africa/Abidjan",
     weekday: "short",
     month: "short",
     day: "numeric",
@@ -246,8 +279,6 @@ export function MobileTodayWorkspace({
 
   return (
     <div className="space-y-4 pb-2">
-      <OperationStatusBanner operation={backgroundOperation} locale={locale} className="top-2" />
-
       <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
         <div className="flex items-start justify-between gap-3 px-4 py-4">
           <div className="min-w-0">
@@ -308,35 +339,48 @@ export function MobileTodayWorkspace({
 
       {/* Room detail drawer */}
       <MobileRoomDrawer
-        room={selectedRoom}
+        key={drawerRoom?.unit.id}
+        room={drawerRoom ?? null}
         open={drawerOpen}
+        suspended={suspended}
         onClose={handleCloseDrawer}
         locale={locale}
         readOnly={readOnly}
         onCleaningCompleted={applyCompletedCleaning}
-        onBackgroundOperation={reportBackgroundOperation}
       />
 
       {/* Checkout confirmation */}
       <ConfirmDialog
-        open={!readOnly && checkoutTarget !== null}
+        open={!suspended && !readOnly && !!checkoutRoom}
         onClose={() => setCheckoutTarget(null)}
         onConfirm={executeCheckOut}
         title={dictionaries[locale].mobile.actions.checkOutConfirm}
         description={dictionaries[locale].mobile.actions.checkOutDesc}
         locale={locale}
         loading={actionLoading}
-      />
+      >
+        {actionError && (
+          <p role="alert" className="text-sm text-accentRed-600">
+            {actionError}
+          </p>
+        )}
+      </ConfirmDialog>
 
       {/* Cleaning confirmation */}
       <ConfirmDialog
-        open={!readOnly && cleaningTarget !== null}
+        open={!suspended && !readOnly && !!cleaningRoom}
         onClose={() => setCleaningTarget(null)}
         onConfirm={executeCleaning}
         title={dictionaries[locale].mobile.actions.completeCleaning}
         locale={locale}
         loading={actionLoading}
-      />
+      >
+        {actionError && (
+          <p role="alert" className="text-sm text-accentRed-600">
+            {actionError}
+          </p>
+        )}
+      </ConfirmDialog>
     </div>
   );
 }

@@ -75,6 +75,9 @@ export function FinanceActualCashWorkbench({
     kind: "ledger",
   });
   const label = (row: FinanceActualCashRow) => {
+    if (row.dailyRefund === "daily_partial_refund")
+      return text("日租部分退款", "Remboursement partiel · court séjour");
+    if (row.dailyRefund === "daily_refund") return text("日租退款", "Remboursement · court séjour");
     if (/(?:deposit|caution)/i.test(row.category) && row.kind === "deposit_in")
       return text("押金收入", "Dépôt reçu");
     if (/(?:deposit|caution)/i.test(row.category) && row.kind === "deposit_out")
@@ -196,7 +199,7 @@ export function FinanceActualCashWorkbench({
         >
           <option value="all">{text("全部收支", "Tous les mouvements")}</option>
           <option value="income">{text("收入", "Revenus")}</option>
-          <option value="expense">{text("费用支出", "Dépenses")}</option>
+          <option value="expense">{text("支出与退款", "Dépenses et remboursements")}</option>
           <option value="deposits">{text("押金与其他负债", "Dépôts et autres passifs")}</option>
         </select>
       </div>
@@ -237,7 +240,7 @@ export function FinanceActualCashWorkbench({
               </small>
             </div>
             <div>
-              <span>{text("已录费用支出", "Dépenses enregistrées")}</span>
+              <span>{text("已录支出与退款", "Dépenses et remboursements enregistrés")}</span>
               <p>
                 {data.expenseReceiptCount
                   ? data.unknownBookedCount && !data.expenseXof
@@ -385,8 +388,8 @@ export function FinanceActualCashWorkbench({
           </div>
           <p className={styles.footnote}>
             {text(
-              "只按已关联付款和已确认经营资产收支统计；同一付款只计一次。押金、非现金抵扣、冲正与待核记录单独保留，收支净额不等于利润。",
-              "Paiements liés et mouvements d’actifs confirmés uniquement, sans double compte. Dépôts, compensations, corrections et éléments à vérifier restent distincts ; le solde de trésorerie n’est pas un bénéfice.",
+              "只按已关联付款和已确认经营资产收支统计，同一付款只计一次。日租实退按退款日计入支出。押金、非现金抵扣、冲正与待核记录单独保留，收支净额不等于利润。",
+              "Paiements liés et mouvements d’actifs confirmés uniquement, sans double compte. Remboursements de courts séjours à la date du décaissement. Dépôts, compensations, corrections et éléments à vérifier restent distincts. Le solde de trésorerie ne mesure pas le bénéfice.",
             )}
           </p>
         </>

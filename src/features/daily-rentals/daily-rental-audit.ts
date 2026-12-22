@@ -1,7 +1,7 @@
 import type { QualityIssue, QualitySeverity, QualityCategory } from "@/features/data-quality/quality-types";
 import { statusDisplayLabel } from "@/lib/display-labels";
 
-const today = new Date().toISOString().slice(0, 10);
+import { businessDate } from "./receipt-analysis-query";
 
 interface RawRow { [key: string]: unknown; }
 
@@ -15,7 +15,7 @@ function expectedDailyAmount(booking: RawRow): { nights: number; gross: number; 
       ? booking.check_out as string
       : mode === "open" && booking.actual_check_out
         ? booking.actual_check_out as string
-        : today;
+        : businessDate();
   const nights = Math.max(1, Math.ceil((new Date(effectiveCheckOut).getTime() - new Date(checkIn).getTime()) / (1000 * 60 * 60 * 24)));
   const gross = Number(booking.total_amount_xof ?? 0);
   const discount = Number(booking.manual_discount_amount_xof ?? 0);
@@ -31,7 +31,7 @@ function iss(
   related: string[] = [], href = "",
   fixable?: boolean, repairEntityId?: string | null,
 ): QualityIssue {
-  return { id, severity: sev, category: cat, title, description, entityType, entityId: entityId ?? null, entityLabel, relatedEntities: related, href, suggestedAction, detectedAt: today, status: "open", fixable: fixable ?? false, repairEntityId: repairEntityId ?? null };
+  return { id, severity: sev, category: cat, title, description, entityType, entityId: entityId ?? null, entityLabel, relatedEntities: related, href, suggestedAction, detectedAt: businessDate(), status: "open", fixable: fixable ?? false, repairEntityId: repairEntityId ?? null };
 }
 
 export interface AuditSnapshot {
@@ -45,6 +45,7 @@ export interface AuditSnapshot {
 }
 
 export function scanDailyRentalIssues(data: AuditSnapshot): QualityIssue[] {
+  const today = businessDate();
   const issues: QualityIssue[] = [];
   const bookings = data.dailyBookings;
   const units = data.units;

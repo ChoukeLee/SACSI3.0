@@ -1,4 +1,5 @@
 import type { DailyBookingRow } from "@/types/database";
+import { businessDate } from "./receipt-analysis-query";
 
 /**
  * Centralized billing calculation for daily rental bookings.
@@ -34,7 +35,7 @@ export function calculateBilling(
 ): BillingResult {
   const mode = booking.checkout_mode ?? "fixed";
   const checkIn = new Date(booking.check_in);
-  const today = new Date(referenceDate ?? new Date().toISOString().slice(0, 10));
+  const today = new Date(referenceDate ?? businessDate());
 
   // Determine effective check-out date
   let effectiveCheckOut: Date;

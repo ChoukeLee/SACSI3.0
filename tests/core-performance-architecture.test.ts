@@ -39,8 +39,11 @@ describe("core page performance architecture", () => {
     expect(responsive).toContain('matchMedia("(min-width: 1024px)")');
     expect(responsive).toMatch(/dynamic\(\(\) => import\("\.\/calendar"\)/);
     expect(responsive).toContain('import("@/features/mobile/mobile-daily-cards")');
-    expect(calendar).toMatch(
-      /!windowPending\s*&&\s*!windowError\s*&&\s*\(panelBooking\s*\|\|\s*newBookingUnitId\)/,
+    // Same-scope refresh must suspend mutations without discarding the draft.
+    expect(calendar).toContain("const windowUnavailable = windowPending || windowError");
+    expect(calendar).toMatch(/<BookingPanel[\s\S]*?suspended=\{windowUnavailable\}/);
+    expect(read("src/features/daily-rentals/booking-panel.tsx")).toMatch(
+      /<fieldset[^>]*disabled=\{suspended\}[^>]*hidden=\{suspended\}/,
     );
     expect(loader).toContain("readCalendarWindow");
     const windowRead = read("supabase/migrations/20261015212832_daily_calendar_window_reads.sql");

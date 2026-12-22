@@ -70,6 +70,52 @@ export function sessionStorage(directory) {
     },
   };
 }
+// Each receipt has one immutable, employee-bound file. A torn write blocks
+// submission and can never be mistaken for permission to reissue a payment.
+export function paymentJournal(actorId, requestId) {
+  if (
+    process.platform !== "win32" ||
+    !process.env.LOCALAPPDATA ||
+    ![actorId, requestId].every(
+      (id) => typeof id === "string" && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id),
+    )
+  )
+    throw Error("Invalid personal payment journal");
+  const directory = join(
+    process.env.LOCALAPPDATA,
+    "SACSI",
+    "supabase",
+    project,
+    "rent-periods",
+    actorId,
+  );
+  const file = join(directory, requestId + ".dpapi");
+  function read() {
+    if (!existsSync(file)) return null;
+    const content = JSON.parse(transform(readFileSync(file), false).toString("utf8"));
+    if (
+      content.project !== project ||
+      content.kind !== "rent-periods-v1" ||
+      content.prepared?.actorId !== actorId ||
+      content.prepared?.request?.requestId !== requestId
+    )
+      throw Error("Invalid personal payment evidence");
+    return content.prepared;
+  }
+  return {
+    read,
+    save(prepared) {
+      if (prepared?.actorId !== actorId || prepared?.request?.requestId !== requestId)
+        throw Error("Invalid payment identity");
+      const bytes = Buffer.from(JSON.stringify({ project, kind: "rent-periods-v1", prepared }));
+      const sealed = transform(bytes, true);
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(file, sealed, { flag: "wx", flush: true, mode: 0o600 });
+      if (JSON.stringify(read()) !== JSON.stringify(prepared))
+        throw Error("Personal payment evidence not verified");
+    },
+  };
+}
 export async function verifyIdentity(db, expectedEmail) {
   const { data, error } = await db.auth.getUser();
   const user = data?.user;

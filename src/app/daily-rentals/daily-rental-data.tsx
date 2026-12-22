@@ -48,6 +48,7 @@ export async function DailyRentalData({
   return (
     <DailyRentalsResponsiveView
       key={`${viewerId ?? "viewer"}:${userRole}`}
+      viewerId={viewerId}
       dailyUnits={window.dailyUnits}
       unitLookupUnits={window.unitLookupUnits}
       bookings={window.bookings}

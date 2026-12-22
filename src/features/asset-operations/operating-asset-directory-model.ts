@@ -1,5 +1,5 @@
 import type { CurrencyCode } from "@/types/domain";
-import { confirmedImport, legacyAssetCorrection, correctedDescription } from "./legacy-evidence";
+import { legacyAssetCorrection, correctedDescription } from "./legacy-evidence";
 export { isConfirmedExcelSource } from "./legacy-evidence";
 import type { OwnerSettlement } from "./owner-settlement-model";
 import {
@@ -102,7 +102,6 @@ export interface OperatingAssetLeaseGroup {
 }
 
 export interface OperatingAssetDirectoryAsset extends AssetOperationAsset {
-  confirmationBasis?: string;
   correctionBasis?: string;
   category: OperatingAssetCategory;
   displayName: string;
@@ -120,11 +119,9 @@ type EntryWithBooking = AssetOperationEntry & { bookedAmountXof?: number | null 
 export type OperatingAssetEntryStatus = "pending" | "verified" | "voided";
 
 export interface OperatingAssetDirectoryEntry extends AssetOperationEntry {
-  confirmationBasis?: string;
   status: OperatingAssetEntryStatus;
   bookedAmountXof: number | null;
   billingMemberAssetId?: string;
-  sourceVerification?: AssetOperationEntry["verification"];
 }
 
 export interface OperatingAssetDirectoryData extends AssetOperationsData {
@@ -141,8 +138,6 @@ export interface OperatingAssetDirectoryOptions {
   sacsiProjectId?: string;
   /** Source maintenance can retain supplemental records linked to a unit. */
   includeCanonical?: boolean;
-  /** Apply the user's confirmation in the trial view. Maintenance uses stored status. */
-  applyExcelConfirmation?: boolean;
   leaseEvidence?: Readonly<Record<string, OperatingAssetLeaseEvidence>>;
   today?: string;
 }
@@ -255,12 +250,11 @@ export function buildOperatingAssetDirectory(
   {
     includeCanonical = false,
     sacsiProjectId,
-    applyExcelConfirmation = false,
     leaseEvidence,
     today,
   }: OperatingAssetDirectoryOptions = {},
 ): OperatingAssetDirectoryData {
-  const confirmExcel = applyExcelConfirmation && snapshot.projectId === sacsiProjectId;
+  const includeEvidence = !!sacsiProjectId && snapshot.projectId === sacsiProjectId;
   const assets = snapshot.assets
     .filter(
       (asset) =>
@@ -268,15 +262,12 @@ export function buildOperatingAssetDirectory(
     )
     .map((asset) => {
       const correction = legacyAssetCorrection(asset, sacsiProjectId);
-      const source = confirmExcel ? asset.sourceRefs.map(confirmedImport).find(Boolean) : undefined;
       const candidate =
-        confirmExcel && asset.sourceKey ? leaseEvidence?.[asset.sourceKey] : undefined;
+        includeEvidence && asset.sourceKey ? leaseEvidence?.[asset.sourceKey] : undefined;
       const evidence =
         candidate && asset.sourceRefs.includes(candidate.assetSourceRef) ? candidate : null;
       return {
         ...asset,
-        verification: source ? ("verified" as const) : asset.verification,
-        ...(source ? { confirmationBasis: source.id } : {}),
         ...(correction ? { correctionBasis: correction.id } : {}),
         category: classifyOperatingAsset(asset, sacsiProjectId),
         displayName: correction?.label ?? asset.name,
@@ -297,16 +288,9 @@ export function buildOperatingAssetDirectory(
   const entries = scopedEntries(assetMap, snapshot.entries)
     .map((entry) => {
       const asset = assetMap.get(entry.assetId)!;
-      const source = confirmExcel && !entry.voidedAt ? confirmedImport(entry.sourceRef) : undefined;
-      const confirmedEntry = source
-        ? { ...entry, verification: "verified" as const, confirmationBasis: source.id }
-        : entry;
       return {
-        ...confirmedEntry,
-        ...(confirmedEntry.verification !== entry.verification
-          ? { sourceVerification: entry.verification }
-          : {}),
-        status: entryStatus(asset, confirmedEntry),
+        ...entry,
+        status: entryStatus(asset, entry),
         bookedAmountXof: bookedXof(entry),
         description: correctedDescription(asset, sacsiProjectId, entry.description),
       };

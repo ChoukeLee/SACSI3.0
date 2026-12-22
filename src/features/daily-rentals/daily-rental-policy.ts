@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { DailyBookingRow } from "@/types/database";
 import type { UnitStatus } from "@/types/domain";
+import { businessDate } from "./receipt-analysis-query";
 
 // Unified action type: single source of truth for button logic.
 
@@ -193,7 +194,7 @@ export interface CreateBookingPolicyInput {
 }
 
 export function todayIso() {
-  return new Date().toISOString().slice(0, 10);
+  return businessDate();
 }
 
 export function shouldShowAdvanceReservationPayment(input: {

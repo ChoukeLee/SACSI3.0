@@ -8,6 +8,7 @@ import {
   assetReportPeriod,
   buildAssetOperationsReport,
   assetSourceLabel,
+  hasDirectVerification,
   type AssetOperationAsset,
   type AssetOperationKind,
   type AssetOperationCategory,
@@ -292,9 +293,13 @@ function EntryVerification({
           ? zh
             ? "作废此记录"
             : "Annuler cette écriture"
-          : zh
-            ? "核实此记录"
-            : "Vérifier l’écriture"}
+          : entry.confirmationBasis
+            ? zh
+              ? "补录人工核实"
+              : "Ajouter une vérification manuelle"
+            : zh
+              ? "核实此记录"
+              : "Vérifier l’écriture"}
       </summary>
       <form onSubmit={submit}>
         <label>
@@ -364,7 +369,15 @@ function AssetVerification({ asset, zh }: { asset: AssetOperationAsset; zh: bool
   }
   return (
     <details className={styles.verify}>
-      <summary>{zh ? "核实此资产" : "Vérifier cet actif"}</summary>
+      <summary>
+        {asset.confirmationBasis
+          ? zh
+            ? "补录人工核实"
+            : "Ajouter une vérification manuelle"
+          : zh
+            ? "核实此资产"
+            : "Vérifier cet actif"}
+      </summary>
       <form onSubmit={submit}>
         <label>
           {zh ? "核实依据" : "Justificatif de vérification"}
@@ -566,10 +579,17 @@ function EntryForm({
           {zh ? "确认状态" : "Vérification"}
           <select name="verification" defaultValue="pending" disabled={busy}>
             <option value="pending">{zh ? "待核实" : "À vérifier"}</option>
-            <option value="verified" disabled={asset?.verification !== "verified"}>
+            <option value="verified" disabled={!hasDirectVerification(asset)}>
               {zh ? "已核实" : "Vérifié"}
             </option>
           </select>
+          {asset?.confirmationBasis && !hasDirectVerification(asset) ? (
+            <span className={styles.cellSub}>
+              {zh
+                ? "工作簿核实仅限历史资料。核实新收付前，请在资产档案补录人工核实。"
+                : "Le classeur valide uniquement l’historique. Vérifiez la fiche de l’actif avant de valider de nouveaux paiements."}
+            </span>
+          ) : null}
         </label>
         <label>
           {zh ? "归属开始日" : "Début de rattachement"}
@@ -1146,7 +1166,12 @@ export function AssetOperationsWorkspace({
                           ? text("已关联系统资产", "Actif système lié")
                           : text("补充资产档案", "Fiche d’actif complémentaire")}
                       </span>
-                      {data.canWrite && asset.verification === "pending" ? (
+                      {asset.confirmationBasis ? (
+                        <span className={styles.cellSub} title={asset.confirmationBasis}>
+                          {text("历史工作簿已核实", "Classeur historique vérifié")}
+                        </span>
+                      ) : null}
+                      {data.canWrite && !hasDirectVerification(asset) ? (
                         <AssetVerification asset={asset} zh={zh} />
                       ) : null}
                     </td>
@@ -1234,6 +1259,11 @@ export function AssetOperationsWorkspace({
                       <span className={styles.cellSub} title={entry.sourceRef}>
                         {assetSourceLabel(entry.sourceRef)}
                       </span>
+                      {entry.confirmationBasis ? (
+                        <span className={styles.cellSub} title={entry.confirmationBasis}>
+                          {text("历史工作簿已核实", "Classeur historique vérifié")}
+                        </span>
+                      ) : null}
                       {entry.voidedAt ? (
                         <span className={styles.cellSub}>
                           {entry.voidedAt.slice(0, 10)} · {entry.voidReason}
@@ -1246,9 +1276,9 @@ export function AssetOperationsWorkspace({
                       </span>
                       {data.canWrite &&
                       !entry.voidedAt &&
-                      entry.verification === "pending" &&
+                      !hasDirectVerification(entry) &&
                       entry.updatedAt &&
-                      assetMap.get(entry.assetId)?.verification === "verified" ? (
+                      hasDirectVerification(assetMap.get(entry.assetId)) ? (
                         <EntryVerification entry={entry} zh={zh} />
                       ) : null}
                       {data.canWrite && !entry.voidedAt && entry.updatedAt ? (

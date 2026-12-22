@@ -57,6 +57,46 @@ export function formatDailyRentalError(message: string | null | undefined, local
   }
 
   const errors: Record<string, Record<Locale, string>> = {
+    dailyTargetChanged: {
+      zh: "订单或任务已变化，请重新选择后核对。",
+      fr: "Le séjour ou la tâche a changé. Sélectionnez à nouveau.",
+    },
+    invalidPaymentAmount: {
+      zh: "请输入正整数金额，单位为 XOF。",
+      fr: "Saisissez un montant entier positif en XOF.",
+    },
+    paymentExceedsOutstanding: {
+      zh: "收款金额超过订单未收余额，请刷新核对。",
+      fr: "Le montant dépasse le solde. Actualisez et vérifiez la réservation.",
+    },
+    dailySessionChanged: {
+      zh: "账号已变更，请刷新页面后核对原订单。",
+      fr: "Compte modifié. Actualisez la page et vérifiez le séjour.",
+    },
+    dailyPaymentStorageUnavailable: {
+      zh: "无法安全保存或读取请求号，已暂停收款。请使用原浏览器核对记录，勿清理缓存。",
+      fr: "Stockage de la demande indisponible. Vérifiez le paiement dans le navigateur initial sans effacer les données.",
+    },
+    dailyPaymentUnknown: {
+      zh: "收款结果待核。请联网后按原号核实，勿重新登记。",
+      fr: "Paiement à vérifier après reconnexion. Ne créez pas de nouveau paiement.",
+    },
+    dailyPaymentBusy: {
+      zh: "该订单正在办理收款，请稍后刷新核对。",
+      fr: "Encaissement en cours. Actualisez dans un instant.",
+    },
+    dailyPaymentRefresh: {
+      zh: "该收款的核实状态有变，请刷新后查阅收款记录。",
+      fr: "État modifié. Actualisez et consultez les paiements.",
+    },
+    dailyPaymentRetryOriginal: {
+      zh: "尚未查到原收款。请核对后以原金额、原日期重试，将沿用原请求号。",
+      fr: "Paiement introuvable. Après vérification, réessayez avec le montant et la date d’origine. Le même identifiant sera conservé.",
+    },
+    dailyPaymentRecovered: {
+      zh: "已查到上笔收款。本次不同的金额或日期未提交，请点击「按原号核实收款」。",
+      fr: "Paiement initial retrouvé. Aucun autre paiement enregistré. Choisissez « Vérifier le paiement initial ».",
+    },
     checkInRequired: {
       zh: "请选择入住日期。",
       fr: "Veuillez choisir une date d'arrivee.",

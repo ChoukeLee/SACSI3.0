@@ -96,6 +96,7 @@ describe("SACSI dashboard isolation and unavailable states", () => {
       });
       expect(mocks.cash).toHaveBeenCalledExactlyOnceWith({
         projectId,
+        summaryOnly: true,
         dateFrom: "2024-02-01",
         dateTo: "2024-02-29",
       });

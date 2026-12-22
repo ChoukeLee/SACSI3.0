@@ -13,7 +13,12 @@ import {
 } from "./operating-asset-directory-model";
 
 const projectId = "test-sacsi";
-const options = { sacsiProjectId: projectId, applyExcelConfirmation: true };
+const options = { sacsiProjectId: projectId };
+const priorReview = {
+  verification: "verified",
+  sourceVerification: "pending",
+  confirmationBasis: "sacsi-cutoff-v1",
+} as const;
 const workbook =
   "sha256:e3ed7762344e6e731633bd753702308c51c6a4d24559ee520065ab947d9b16c6|file:公寓、仓库租金截止日期等.xlsx|sheet:老仓库等";
 const workbookSource = `${workbook}|range:A77:G77`;
@@ -29,7 +34,7 @@ function asset(overrides: Partial<AssetOperationAsset> = {}): AssetOperationAsse
     code: "TEST-GUOJI",
     name: "国基仓库（原表国基租金）",
     group: "独立仓库",
-    verification: "pending",
+    verification: "verified",
     sourceRefs: [workbookSource, "用户于2026-11-09确认独立仓库"],
     monthlyRentNative: null,
     rentCurrency: null,
@@ -273,7 +278,7 @@ describe("operating asset directory", () => {
 
     it.each([
       ["pending", { verification: "pending" }],
-      ["promoted workbook source", { verification: "pending", sourceRef: octoberSource }],
+      ["promoted workbook source", { ...priorReview, sourceRef: octoberSource }],
       ["insufficient amount", { amountNative: 15_999_999 }],
       ["other asset", { assetId: "elsewhere" }],
       ["other currency", { currency: "USD", bookedAmountXof: 16_000_000 }],
@@ -320,8 +325,8 @@ describe("operating asset directory", () => {
     });
   });
 
-  it("confirms Excel sources in the SACSI trial while retaining the original land evidence", () => {
-    const original = asset();
+  it("keeps database confirmation in both directory and maintenance with the original evidence", () => {
+    const original = asset(priorReview);
     const originalReceipt = entry({
       id: "land-source",
       assetId: original.id,
@@ -329,7 +334,7 @@ describe("operating asset directory", () => {
       amountNative: 25000000,
       sourceRef: octoberSource,
       description: "原表为国基仓库租金。后续领取按原记录另核。",
-      verification: "pending",
+      ...priorReview,
     });
     const snapshot: AssetOperationsData = {
       projectId,
@@ -362,8 +367,8 @@ describe("operating asset directory", () => {
     ]);
     expect(original.sourceRefs).toContain("用户于2026-11-09确认独立仓库");
     expect(originalReceipt.description).toContain("原表为国基仓库租金。");
-    expect(original.verification).toBe("pending");
-    expect(originalReceipt.verification).toBe("pending");
+    expect(original.sourceVerification).toBe("pending");
+    expect(originalReceipt.sourceVerification).toBe("pending");
     expect(directory.canWrite).toBe(false);
     const maintenance = buildOperatingAssetDirectory(snapshot, {
       sacsiProjectId: projectId,
@@ -371,14 +376,31 @@ describe("operating asset directory", () => {
     });
     expect(maintenance.assets).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ id: original.id, verification: "pending" }),
+        expect.objectContaining({ id: original.id, ...priorReview }),
         expect.objectContaining({ id: "canonical-id" }),
       ]),
     );
-    expect(maintenance.entries[0]).toMatchObject({ verification: "pending", status: "pending" });
+    expect(maintenance.entries[0]).toMatchObject({ ...priorReview, status: "verified" });
+    const copied = buildOperatingAssetDirectory(
+      {
+        ...snapshot,
+        assets: [asset({ verification: "pending" })],
+        entries: [
+          entry({ assetId: original.id, verification: "pending", sourceRef: octoberSource }),
+        ],
+      },
+      options,
+    );
+    expect(copied.assets[0].verification).toBe("pending");
+    expect(copied.entries[0]).toMatchObject({ verification: "pending", status: "pending" });
 
     const otherProject = buildOperatingAssetDirectory(
-      { ...snapshot, projectId: "other-project", assets: [asset({ projectId: "other-project" })] },
+      {
+        ...snapshot,
+        projectId: "other-project",
+        assets: [asset({ projectId: "other-project", verification: "pending" })],
+        entries: copied.entries,
+      },
       options,
     );
     expect(otherProject.assets[0]).toMatchObject({
@@ -405,7 +427,7 @@ describe("operating asset directory", () => {
             periodStart: "2026-07-01",
             periodEnd: "2026-09-30",
             sourceRef: octoberSource,
-            verification: "pending",
+            ...priorReview,
           }),
           entry({
             id: "june",
@@ -415,7 +437,7 @@ describe("operating asset directory", () => {
             periodStart: "2026-01-01",
             periodEnd: "2026-06-30",
             sourceRef: juneSource,
-            verification: "pending",
+            ...priorReview,
           }),
         ],
       },
@@ -451,6 +473,7 @@ describe("operating asset directory", () => {
       sourceKey: "manual:shop",
       name: "手工资产",
       sourceRefs: ["手工登记"],
+      verification: "pending",
     });
     const directory = buildOperatingAssetDirectory(
       {
@@ -478,7 +501,7 @@ describe("operating asset directory", () => {
             periodStart: "2026-01-01",
             periodEnd: "2026-12-31",
             sourceRef: octoberSource,
-            verification: "pending",
+            ...priorReview,
           }),
         ],
       },

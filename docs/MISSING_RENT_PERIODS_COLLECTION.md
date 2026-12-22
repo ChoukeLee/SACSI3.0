@@ -14,6 +14,10 @@
 
 ## 官方 SDK 调用
 
+Windows 员工端优先使用 [本人收款入口](../scripts/lib/personal-rent-periods.mjs)。登录后调用 `submitPersonalRentPeriods(email, request)`。它在当前账号锁内核对身份，提交前用 Windows DPAPI 加密保存本人及原请求号对应的快照。相同请求只查回，原号改参会被拒绝。
+
+断网或进程退出后，用同一 Windows 用户调用 `verifyPersonalRentPeriods(email, requestId)`。本机快照缺失、损坏、状态不明或查无结果时保留待核，按原请求号查数据库、凭证和审计，禁止自动换号重录。加密文件不在电脑之间同步。
+
 按 [数据库直办](DATABASE_DIRECT.md) 取得本人官方 Supabase SDK 客户端。`scripts/lib/missing-rent-periods.mjs` 只是调用辅助模块，不提供登录、MCP 服务、客户端版本或中转 API，不恢复旧连接器。它用 `auth.getUser()` 和 `current_user_role()` 核验预期邮箱/用户 ID，通过三个固定 RPC 办理本功能。
 
 请求包括 `requestId,contractId,periods,amountXof,paymentDate,paymentMethod,reason,inputSource`，可选 `externalReceiptNo`。每个 `periods` 项为 `start,end,paidXof`。金额为 XOF 正整数，分配合计等于实收；保留截图或自然语言的真实来源。

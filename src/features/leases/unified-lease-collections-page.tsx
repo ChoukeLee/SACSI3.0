@@ -134,7 +134,6 @@ export async function loadUnifiedLeaseCollections({
     try {
       const directory = buildOperatingAssetDirectory(source, {
         sacsiProjectId: projectId,
-        applyExcelConfirmation: true,
         today,
         leaseEvidence: source.leaseEvidence,
       });

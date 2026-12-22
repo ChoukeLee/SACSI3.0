@@ -4,6 +4,7 @@ import { formatXof, cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { DateInput } from "@/components/ui/date-input";
 import { formatDailyRentalError } from "./booking-presentation";
+import { businessDate } from "./receipt-analysis-query";
 import { createBooking } from "./actions";
 import { DailyCustomerSelect } from "./daily-customer-select";
 import {
@@ -130,7 +131,7 @@ export function BookingCreateForm({
             value={newCheckIn}
             onChangeValue={setNewCheckIn}
             className={inputClass}
-            min={new Date().toISOString().slice(0, 10)}
+            min={businessDate()}
           />
         </div>
         {newCheckoutMode === "fixed" && (

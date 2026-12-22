@@ -1,6 +1,20 @@
 import type { CurrencyCode } from "@/types/domain";
 
-export interface AssetOperationAsset {
+interface VerificationEvidence {
+  /** The effective read status is computed by the project-scoped database read. */
+  verification: "pending" | "verified";
+  /** Only person-verified assets can be used for new confirmed entries. */
+  sourceVerification?: "pending" | "verified";
+  confirmationBasis?: string | null;
+  verifiedBy?: string | null;
+  verifiedAt?: string | null;
+}
+
+export function hasDirectVerification(item?: VerificationEvidence) {
+  return (item?.sourceVerification ?? item?.verification) === "verified";
+}
+
+export interface AssetOperationAsset extends VerificationEvidence {
   id: string;
   projectId: string;
   unitId: string | null;
@@ -8,7 +22,6 @@ export interface AssetOperationAsset {
   code: string;
   name: string;
   group: string;
-  verification: "pending" | "verified";
   sourceRefs: string[];
   monthlyRentNative: number | null;
   rentCurrency: CurrencyCode | null;
@@ -31,7 +44,7 @@ export type AssetOperationCategory =
   | "other"
   | "deposit";
 
-export interface AssetOperationEntry {
+export interface AssetOperationEntry extends VerificationEvidence {
   id: string;
   assetId: string;
   kind: AssetOperationKind;
@@ -42,7 +55,6 @@ export interface AssetOperationEntry {
   periodStart: string | null;
   periodEnd: string | null;
   recognitionMethod: "unallocated" | "daily";
-  verification: "pending" | "verified";
   sourceRef: string;
   description: string;
   updatedAt?: string;

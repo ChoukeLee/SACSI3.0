@@ -2,153 +2,113 @@
 
 import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth";
-import { writeAuditLog } from "@/lib/audit";
-import { submitFinanceOperation } from "@/features/finance/finance-operation-service";
 import { getSetting } from "@/lib/settings";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllPages } from "@/lib/supabase/fetch-all";
 import type { UnitStatus } from "@/types/domain";
-import { syncBookingFinance } from "@/features/daily-rentals/daily-rental-finance";
 
 export type BusinessRepairAction =
-  | "sync_daily_finance"
-  | "set_unit_status"
-  | "create_cleaning_task"
-  | "undo_check_in";
-
+  "sync_daily_finance" | "set_unit_status" | "create_cleaning_task" | "undo_check_in";
+export type RoomChoice = {
+  id: string;
+  building_id: string;
+  unit_no: string;
+  status: UnitStatus;
+  updated_at: string;
+  building: { code: string; display_name: string | null };
+};
+export type OrderChoice = {
+  id: string;
+  unit_id: string;
+  check_in: string;
+  check_out: string | null;
+  actual_check_out: string | null;
+  status: string;
+  updated_at: string;
+};
 export interface BusinessRepairInput {
+  requestId: string;
   action: BusinessRepairAction;
-  unitNo: string;
+  unit: RoomChoice;
+  booking?: OrderChoice;
   targetStatus?: UnitStatus;
   note?: string;
 }
 
-export interface BusinessRepairResult {
-  success: boolean;
-  message: string;
+export async function lookupRepairRooms(number: string) {
+  await requireRole("admin");
+  if (!number.trim() || number.trim().length > 80) return [];
+  const db = await createClient();
+  return fetchAllPages<RoomChoice>(
+    (from, to) =>
+      db
+        .from("units")
+        .select(
+          "id,unit_no,building_id,status,updated_at,building:buildings!inner(code,display_name,project:projects!inner(code))",
+          { count: "exact" },
+        )
+        .eq("unit_no", number.trim())
+        .eq("building.project.code", "SACSI")
+        .order("building_id")
+        .order("id")
+        .range(from, to)
+        .overrideTypes<RoomChoice[], { merge: false }>(),
+    "repair rooms",
+  );
+}
+export async function lookupRepairOrders(unitId: string) {
+  await requireRole("admin");
+  const db = await createClient();
+  return fetchAllPages<OrderChoice>(
+    (from, to) =>
+      db
+        .from("daily_bookings")
+        .select("id,unit_id,status,check_in,check_out,actual_check_out,updated_at", {
+          count: "exact",
+        })
+        .eq("unit_id", unitId)
+        .neq("status", "cancelled")
+        .order("check_in", { ascending: false })
+        .order("id")
+        .range(from, to)
+        .overrideTypes<OrderChoice[], { merge: false }>(),
+    "repair orders",
+  );
 }
 
-const statusLabels: Record<UnitStatus, string> = {
-  available: "可预订",
-  reserved: "预订",
-  daily_occupied: "日租中",
-  cleaning_pending: "待保洁",
-  leased: "长租中",
-  sold: "已售",
-  maintenance: "维修",
-  locked: "锁定",
-};
-
-export async function runBusinessRepair(input: BusinessRepairInput): Promise<BusinessRepairResult> {
+export async function runBusinessRepair(input: BusinessRepairInput) {
   await requireRole("admin");
-  const supabase = await createClient();
-  const unitNo = input.unitNo.trim();
-
-  if (!unitNo) return { success: false, message: "请输入房号。" };
-
-  const { data: unit, error: unitError } = await supabase
-    .from("units")
-    .select("id, unit_no, status")
-    .eq("unit_no", unitNo)
-    .maybeSingle();
-
-  if (unitError) return { success: false, message: unitError.message };
-  if (!unit) return { success: false, message: `没有找到房间 ${unitNo}。` };
-
-  if (input.action === "sync_daily_finance") {
-    const booking = await findLatestDailyBooking(unit.id);
-    if (!booking) return { success: false, message: `房间 ${unitNo} 没有可同步的日租订单。` };
-
-    await syncBookingFinance(supabase, booking.id, { note: input.note });
-    revalidateAll();
-    return { success: true, message: `已同步房间 ${unitNo} 最近日租订单的应收、已收和结算状态。` };
+  const db = await createClient();
+  const { unit, booking, action, requestId } = input;
+  const target =
+    action === "undo_check_in"
+      ? await getSetting<UnitStatus>("undo_checkin_target_status", "reserved")
+      : input.targetStatus;
+  const { data, error } = await db.rpc("sacsi_admin_repair_rpc", {
+    p_request_id: requestId,
+    p_input: {
+      action,
+      buildingId: unit.building_id,
+      unitId: unit.id,
+      unitVersion: unit.updated_at,
+      unitStatus: unit.status,
+      bookingId: booking?.id,
+      bookingVersion: booking?.updated_at,
+      bookingStatus: booking?.status,
+      targetStatus: target,
+      note: input.note?.trim() || undefined,
+    },
+  });
+  if (error || data?.success !== true) {
+    if (error && ["P0001", "P0002", "42501", "23505", "23514", "22P02"].includes(error.code))
+      return {
+        state: "rejected" as const,
+        reason: error.message === "repairChanged" ? "changed" : "conflict",
+      };
+    return { state: "unknown" as const };
   }
-
-  if (input.action === "set_unit_status") {
-    if (!input.targetStatus) return { success: false, message: "请选择目标房态。" };
-    const before = { status: unit.status };
-    const after = { status: input.targetStatus };
-    const { error } = await supabase.from("units").update(after).eq("id", unit.id);
-    if (error) return { success: false, message: error.message };
-
-    await writeAuditLog({
-      action: "business_repair_set_unit_status",
-      entityType: "unit",
-      entityId: unit.id,
-      entityLabel: `房间 ${unitNo}`,
-      beforeData: before,
-      afterData: after,
-      metadata: { unit_no: unitNo, note: input.note ?? null },
-    });
-    revalidateAll();
-    return { success: true, message: `已将房间 ${unitNo} 改为${statusLabels[input.targetStatus]}。` };
-  }
-
-  if (input.action === "create_cleaning_task") {
-    const { data: existing } = await supabase
-      .from("cleaning_tasks")
-      .select("id")
-      .eq("unit_id", unit.id)
-      .eq("is_completed", false)
-      .limit(1);
-
-    if ((existing ?? []).length > 0) {
-      return { success: false, message: `房间 ${unitNo} 已经有未完成清洁任务。` };
-    }
-
-    const booking = await findLatestDailyBooking(unit.id);
-    const { data: task, error } = await supabase
-      .from("cleaning_tasks")
-      .insert({ unit_id: unit.id, daily_booking_id: booking?.id ?? null, is_completed: false })
-      .select("id")
-      .single();
-    if (error) return { success: false, message: error.message };
-
-    await supabase.from("units").update({ status: "cleaning_pending" }).eq("id", unit.id);
-    await writeAuditLog({
-      action: "business_repair_create_cleaning_task",
-      entityType: "unit",
-      entityId: unit.id,
-      entityLabel: `房间 ${unitNo}`,
-      metadata: { unit_no: unitNo, cleaning_task_id: task?.id ?? null, booking_id: booking?.id ?? null, note: input.note ?? null },
-    });
-    revalidateAll();
-    return { success: true, message: `已为房间 ${unitNo} 创建清洁任务，并改为待保洁。` };
-  }
-
-  if (input.action === "undo_check_in") {
-    const configuredStatus = await getSetting<UnitStatus>("undo_checkin_target_status", "reserved");
-    const { data: booking, error } = await supabase
-      .from("daily_bookings")
-      .select("id, unit_id, status, check_in, check_out, updated_at")
-      .eq("unit_id", unit.id)
-      .eq("status", "checked_in")
-      .order("check_in", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (error) return { success: false, message: error.message };
-    if (!booking) return { success: false, message: `房间 ${unitNo} 当前没有入住中的日租订单。` };
-
-    const result = await submitFinanceOperation("daily_undo_checkin", { bookingId: booking.id, expectedUpdatedAt: booking.updated_at, targetStatus: configuredStatus, note: input.note }, crypto.randomUUID());
-    if (!result.success) return { success: false, message: result.error ?? "修复未确认，请核对原结果。" };
-    revalidateAll();
-    return { success: true, message: `已撤销房间 ${unitNo} 的误入住，订单回到已确认，房态改为${statusLabels[configuredStatus]}。` };
-  }
-
-  return { success: false, message: "暂不支持该修正动作。" };
-
-  async function findLatestDailyBooking(unitId: string) {
-    const { data, error } = await supabase
-      .from("daily_bookings")
-      .select("id, status, check_in, check_out")
-      .eq("unit_id", unitId)
-      .neq("status", "cancelled")
-      .order("check_in", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (error) throw error;
-    return data;
-  }
+  revalidateAll();
+  return { state: "success" as const };
 }
 
 function revalidateAll() {

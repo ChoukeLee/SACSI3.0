@@ -97,6 +97,117 @@ const compare = (input: ActualCashEvidence = base, report = full) =>
   compareCashAndLedger(buildFinanceActualCash(input), input, report);
 
 describe("cash bridge and source attribution", () => {
+  const daily: PaymentRow = {
+    ...payment,
+    source_id: "booking",
+    source_type: "daily_booking",
+    request_kind: "daily_payment",
+    unit_id: "u1",
+    amount: 100,
+  };
+  const incoming = { ...rent, unit_id: "u1", category: "daily_rental", amount_xof: 100 };
+  const partial = {
+    ...daily,
+    id: "r",
+    amount: -30,
+    request_kind: "daily_partial_refund",
+    reversal_of_payment_id: daily.id,
+  };
+  const outgoing = {
+    ...incoming,
+    id: "expense",
+    payment_id: "r",
+    direction: "expense",
+    amount_xof: 30,
+  };
+  it.each([100, 30])(
+    "preserves the daily receipt and the actual refund of %i as distinct cash events",
+    (amount) => {
+      const refund =
+        amount === 100
+          ? {
+              ...partial,
+              amount: -amount,
+              request_kind: "daily_refund",
+              reversal_of_payment_id: null,
+            }
+          : partial;
+      const ledger = [incoming, { ...outgoing, amount_xof: amount }];
+      const evidence = { ...scope, ledger, payments: [daily, refund] };
+      const cash = buildFinanceActualCash(evidence);
+      expect(cash).toMatchObject({
+        incomeXof: 100,
+        expenseXof: amount,
+        unverifiedLedgerCount: 0,
+        nativeTotals: [{ currency: "XOF", incoming: 100, outgoing: amount }],
+      });
+      expect(cash.rows.find((row) => row.paymentId === "r")).toMatchObject({
+        dailyRefund: refund.request_kind,
+        kind: "expense",
+        amountNative: amount,
+        cashDirection: "out",
+      });
+      const comparison = compare(evidence, journal(ledger, 100, 0, amount));
+      expect(comparison.lines.map((row) => row.reason)).toEqual(["matched", "matched"]);
+      expect(comparison.difference).toMatchObject({ income: 0, expense: 0 });
+    },
+  );
+  it("uses an earlier original only to validate this month's partial refund", () => {
+    const original = { ...daily, payment_date: "2026-10-31" };
+    const evidence = { ...scope, ledger: [outgoing], payments: [partial, original] };
+    expect(buildFinanceActualCash(evidence)).toMatchObject({
+      incomeXof: 0,
+      expenseXof: 30,
+      expenseReceiptCount: 1,
+      unverifiedLedgerCount: 0,
+    });
+    expect(compare(evidence, journal([outgoing], 0, 0, 30)).lines[0].reason).toBe("matched");
+  });
+  it("keeps a real correction and its original out of cash", () => {
+    const correction = { ...partial, amount: -100, request_kind: "daily_reversal" };
+    const ledger = [incoming, { ...outgoing, amount_xof: 100 }];
+    const evidence = { ...scope, ledger, payments: [daily, correction] };
+    expect(buildFinanceActualCash(evidence).rows).toHaveLength(0);
+    expect(compare(evidence, journal(ledger, 100, 0, 100)).lines.map((row) => row.reason)).toEqual([
+      "reversed",
+      "reversed",
+    ]);
+  });
+  it.each([
+    { source_id: "other" },
+    { unit_id: "other" },
+    { amount: 20 },
+    { amount: 100.01 },
+    { currency: "USD" },
+    { request_kind: "daily_reversal" },
+    { payment_method: "offset" },
+    { reversal_of_payment_id: "another" },
+  ] as Partial<PaymentRow>[])(
+    "does not accept a partial refund with incompatible evidence %j",
+    (patch) => {
+      const cash = buildFinanceActualCash({
+        ...scope,
+        ledger: [outgoing],
+        payments: [{ ...daily, ...patch }, partial],
+      });
+      expect(cash.rows).toHaveLength(0);
+      expect(cash.unverifiedLedgerCount).toBe(1);
+    },
+  );
+  it.each([
+    { amount_xof: 31 },
+    { direction: "income" },
+    { category: "lease_rent" },
+    { unit_id: "other" },
+  ])("rejects a mismatched refund posting %j", (patch) => {
+    const cash = buildFinanceActualCash({
+      ...scope,
+      ledger: [{ ...outgoing, ...patch }],
+      payments: [daily, partial],
+    });
+    expect(cash.rows).toHaveLength(0);
+    expect(cash.unverifiedLedgerCount).toBe(1);
+  });
   it("counts all split components, removes only explicit linked copies and never serializes raw proof", () => {
     const data = compare();
     expect(data.actual).toEqual({

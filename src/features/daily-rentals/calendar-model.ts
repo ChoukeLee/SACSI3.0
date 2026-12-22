@@ -103,6 +103,13 @@ export function formatRangeLabel(days: Date[], localeStr: string, viewMode: View
   return `${first.getFullYear()} ${firstText} - ${lastText}`;
 }
 
+// The grid uses local calendar arithmetic on a date-only value. Never pass
+// the current instant into it: a browser in a different zone can be a day off.
+export function calendarDay(day: string): Date {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(year, month - 1, date);
+}
+
 export function startOfDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 }

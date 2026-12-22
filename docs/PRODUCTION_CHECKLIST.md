@@ -17,6 +17,15 @@ git diff --check
 
 ## 数据库变更
 
+### 应用函数与恢复核验
+
+1. 用 Supabase 官方工具在目标库只读运行 [函数清单](../scripts/application-functions.sql)，记录 `active`、`archived` 和 `fingerprint`。比对迁移历史时同时核对名称、原文指纹及顺序。服务端登记版本号可能与仓库时间戳不同。
+2. 本轮归档完成后，应有 8 个已撤权的指定历史函数。用 Node 24 执行 `node scripts/check-function-parity.mjs <线上指纹> 8`，从清单重建一次性测试库并比对可用函数。归档项不会复制进新库。指纹包含签名、结果、函数体的空白规范化摘要、执行模式、配置及匿名和员工执行权限。表、策略、存储对象与托管认证需要另行核查。
+3. 迁移前后以同一员工身份核对业务表、原币收款、核销、凭证和审计的记录数和内容摘要。遇到差异先查并发录入和原请求，不自动修改历史。分别检查共享客户、待核明细、退款日期、日租断网恢复和资产原始证据。网页回退保留原数据库历史。
+4. 备份按 `npm run rehearse:backup -- <本机备份目录>` 验证。记录恢复演练覆盖的范围和未覆盖的托管服务，不把备份、凭据或员工会话放进版本库。
+
+### 通用要求
+
 - 先备份生产数据，对照 [重建清单](../supabase/baselines/rebuild-manifest.json) 比对线上已应用迁移的版本与指纹，排除差异后再操作迁移。
 - 退役项目切换时依次应用 [客户可见范围](../supabase/migrations/20261222142810_sacsi_customer_archive_boundary.sql) 和 [项目隔离及撤权](../supabase/migrations/20261222142932_retire_cimac_workspace.sql)。完成下方隔离检查后再发布应用。
 - 迁移文件必须通过 Supabase CLI 创建并按时间排序。

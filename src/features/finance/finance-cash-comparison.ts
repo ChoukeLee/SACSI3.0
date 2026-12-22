@@ -1,4 +1,5 @@
 import { isNonCashLedgerCategory } from "@/lib/display-labels";
+import { isLinkedDailyRefund } from "./finance-actual-cash-model";
 import type { ActualCashEvidence, FinanceActualCashSnapshot } from "./finance-actual-cash-model";
 import type { FinanceReadResult } from "./finance-read";
 
@@ -205,7 +206,8 @@ export function compareCashAndLedger(
   const payments = new Map(evidence.payments.map((row) => [row.id, row]));
   const reversed = new Set(evidence.reversedPaymentIds);
   for (const row of evidence.payments)
-    if (row.reversal_of_payment_id) reversed.add(row.reversal_of_payment_id);
+    if (row.reversal_of_payment_id && !isLinkedDailyRefund(row))
+      reversed.add(row.reversal_of_payment_id);
   const multiple = new Set(evidence.ambiguousPaymentIds);
   const lines: ComparisonLine[] = [];
   const countedLedger = new Set<string>();
@@ -230,7 +232,7 @@ export function compareCashAndLedger(
     else if (multiple.has(paymentId)) reason = "multipleBuildings";
     else if (
       reversed.has(paymentId) ||
-      payment?.reversal_of_payment_id ||
+      (payment?.reversal_of_payment_id && !isLinkedDailyRefund(payment)) ||
       payment?.request_kind?.includes("reversal")
     )
       reason = "reversed";
@@ -283,7 +285,8 @@ export function compareCashAndLedger(
     if (
       !payment ||
       payment.currency !== receipt.currency ||
-      cents(payment.amount) !== cents(receipt.amountNative) ||
+      cents(receipt.dailyRefund ? -payment.amount : payment.amount) !==
+        cents(receipt.amountNative) ||
       allocatedCents.get(payment.id) !== cents(receipt.bookedAmountXof ?? receipt.amountNative)
     )
       unavailable();

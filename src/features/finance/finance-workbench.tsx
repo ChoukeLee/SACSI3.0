@@ -30,6 +30,67 @@ import { FinanceActualCashWorkbench } from "./finance-actual-cash-workbench";
 import type { FinanceActualCashSnapshot } from "./finance-actual-cash-model";
 import type { CashComparison } from "./finance-cash-comparison";
 
+function ReviewDetails({
+  item,
+  zh,
+}: {
+  item: NonNullable<FinanceReconciliation["issues"][number]["evidence"]>;
+  zh: boolean;
+}) {
+  const text = (cn: string, fr: string) => (zh ? cn : fr);
+  return (
+    <div className="mt-2 space-y-1 text-sm tabular-nums">
+      <div className="text-xs text-muted-foreground">
+        <strong className="text-amber-700">{text("待核", "À vérifier")}</strong> ·{" "}
+        {item.unit || "—"} · {item.date} · {item.type === "sale" ? item.contract : item.receipt}
+      </div>
+      {item.type === "sale" ? (
+        <>
+          <div>
+            {text(`第 ${item.installment} 期`, `Échéance ${item.installment}`)} ·{" "}
+            {formatXof(item.amountXof)} ·{" "}
+            {item.status === "paid"
+              ? text("计划已标记为已付", "Échéance marquée payée")
+              : text("付款状态待核", "Paiement à vérifier")}
+          </div>
+          <div className="text-xs">
+            {text(
+              `同合同、同日同额的候选应收 ${item.matches} 条。需凭原单核对，不能据此催收。`,
+              `${item.matches} créances candidates à même contrat, date et montant. Vérifier la pièce avant toute relance.`,
+            )}
+          </div>
+        </>
+      ) : (
+        <>
+          <div>
+            {text("原单", "Pièce")} {item.amount.toLocaleString(zh ? "zh-CN" : "fr-FR")}{" "}
+            {item.currency} · {text("已核销", "Imputé")} {formatXof(item.allocatedXof)}
+            {item.currency === "XOF" && (
+              <>
+                {" "}
+                · {text("差额", "Écart")} {formatXof(item.amount - item.allocatedXof)}
+              </>
+            )}
+          </div>
+          <details className="text-xs">
+            <summary className="cursor-pointer">
+              {item.ledgerMatches
+                ? text("有等额收入流水", "Écriture de même montant")
+                : text("流水待复核", "Journal à vérifier")}{" "}
+              · {text("查看核销去向", "Voir les imputations")} ({item.links.length})
+            </summary>
+            {item.links.map((link) => (
+              <div key={link.id} className="mt-1 break-all">
+                {link.date ?? "—"} · {formatXof(link.amountXof)} · {link.id}
+              </div>
+            ))}
+          </details>
+        </>
+      )}
+    </div>
+  );
+}
+
 export interface FinanceWorkbenchProps {
   scopeKey: string;
   query: FinanceWorkbenchQuery;
@@ -86,6 +147,7 @@ function FinanceCheckingWorkbench({
   const inspector = useRef<HTMLDivElement>(null);
   const ledger = query.kind === "ledger";
   const reviewing = mode === "reconciliation";
+  const reviewPage = 1 + (reconciliation?.offset ?? 0) / 100;
   const filters = query.filters;
   const base = locale === "fr" ? "/fr" : "";
   const formId = `finance-query-${locale}`;
@@ -393,15 +455,18 @@ function FinanceCheckingWorkbench({
                   {reconciliation.issues.map((issue, index) => (
                     <li key={`${issue.code}-${issue.entity_id}-${index}`}>
                       <h3>{financeIssueLabels[locale][issue.code] || issue.code}</h3>
+                      {issue.evidence && <ReviewDetails item={issue.evidence} zh={zh} />}
                       <p className={styles.issueId}>
                         {text("问题对象编号", "Identifiant de l’objet")} · {issue.entity_id}
                       </p>
-                      <p>
-                        {text(
-                          "先核实原业务与关联记录；不根据缺失链接推断欠款，不自动补账。",
-                          "Vérifier l’activité et ses liens ; aucune dette déduite d’un lien manquant, aucune correction automatique.",
-                        )}
-                      </p>
+                      {!issue.evidence && (
+                        <p>
+                          {text(
+                            "先核实原业务与关联记录；不根据缺失链接推断欠款，不自动补账。",
+                            "Vérifier l’activité et ses liens ; aucune dette déduite d’un lien manquant, aucune correction automatique.",
+                          )}
+                        </p>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -415,10 +480,26 @@ function FinanceCheckingWorkbench({
               )}
               <p className={styles.dataNote}>
                 {text(
-                  `显示 ${reconciliation.issues.length} 项，最多 100 项。此检查不等于完整财务审计。`,
-                  `${reconciliation.issues.length} éléments affichés, 100 maximum. Ce contrôle n’est pas un audit financier complet.`,
+                  `第 ${reviewPage} 页 · 本页 ${reconciliation.issues.length} 项 · 保留原账，待核项不自动生成催收。`,
+                  `Page ${reviewPage} · ${reconciliation.issues.length} éléments · Aucune relance automatique.`,
                 )}
               </p>
+              {reviewPage > 1 && (
+                <Link
+                  className={styles.secondaryButton}
+                  href={`${base}/settings/finance-reconciliation?page=${reviewPage - 1}`}
+                >
+                  {text("上一页", "Précédent")}
+                </Link>
+              )}
+              {reviewPage * 100 < (reconciliation.count ?? 0) && (
+                <Link
+                  className={styles.secondaryButton}
+                  href={`${base}/settings/finance-reconciliation?page=${reviewPage + 1}`}
+                >
+                  {text("下一页", "Suivant")}
+                </Link>
+              )}
             </>
           )}
         </section>

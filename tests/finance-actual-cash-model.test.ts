@@ -62,6 +62,34 @@ function operations(overrides: Record<string, unknown> = {}) {
   } as unknown as OperatingAssetDirectoryData;
 }
 describe("actual cash proof and identity", () => {
+  it.each([
+    ["lease_deposit", "liability_in"],
+    ["lease_deposit_refund", "liability_out"],
+    ["lease_rent_refund", "expense"],
+    ["sale_refund", "expense"],
+  ])(
+    "preserves %s and holds a conflicting receipt even with an asset copy",
+    (source, direction) => {
+      const input = {
+        ...scope,
+        ledger: [{ ...ledger[0], category: source, amount_xof: 100, direction }],
+        payments: [{ ...payment, source_type: source }],
+      };
+      const report = buildFinanceActualCash(input);
+      expect(report.rows).toHaveLength(1);
+      expect(report.incomeXof).toBe(0);
+      expect(report.expenseXof).toBe(direction === "expense" ? 100 : 0);
+      expect(report.depositInXof).toBe(direction === "liability_in" ? 100 : 0);
+      expect(report.depositOutXof).toBe(direction === "liability_out" ? 100 : 0);
+      const conflict = buildFinanceActualCash({
+        ...input,
+        ledger: [{ ...input.ledger[0], direction: "income" }],
+        operations: operations(),
+        operationLinks: [{ id: "e1", payment_id: "p1", ledger_entry_id: null }],
+      });
+      expect(conflict).toMatchObject({ rows: [], unverifiedLedgerCount: 2 });
+    },
+  );
   it("keeps combined apartment receipt rent, annual charges and deposit liability separate", () => {
     const parts = [
       {

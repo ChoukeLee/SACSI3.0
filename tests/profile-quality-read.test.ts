@@ -468,30 +468,28 @@ describe("quality read completeness", () => {
     }
   });
 
-  it("completes findings alone then bounds the complete raw-source reads to two concurrent requests", async () => {
-    let active = 0,
-      peak = 0,
-      findingsComplete = false;
-    const calls: string[] = [];
-    session.client = {
-      rpc: async (_name: string, input: { p_source: string }) => {
-        calls.push(input.p_source);
-        if (input.p_source !== "findings") expect(findingsComplete).toBe(true);
-        active++;
-        peak = Math.max(peak, active);
-        await new Promise((resolve) => {
-          setTimeout(resolve, 1);
-        });
-        active--;
-        if (input.p_source === "findings") findingsComplete = true;
-        return { data: { rows: [], total: 0 }, error: null };
-      },
-    };
+  const emptySnapshot = () =>
+    Object.fromEntries(
+      [
+        "findings",
+        "units",
+        "customers",
+        "dailyBookings",
+        "leaseContracts",
+        "saleContracts",
+        "saleSchedules",
+        "receivables",
+        "payments",
+        "cleaningTasks",
+        "ledgerEntries",
+        "auditLogs",
+      ].map((key) => [key, { rows: [], total: 0 }]),
+    );
+  it("uses one stable, RLS-scoped statement for all twelve sources", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: emptySnapshot(), error: null });
+    session.client = { rpc };
     expect((await loadQualityPage("zh", "admin")).status).toBe("complete");
-    expect(calls[0]).toBe("findings");
-    expect(calls).toHaveLength(12);
-    expect(new Set(calls).size).toBe(12);
-    expect(peak).toBe(2);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("sacsi_quality_snapshot_rpc");
   });
 
   it("marks any timed-out, malformed or truncated raw source as an unavailable whole scan", async () => {
@@ -502,14 +500,13 @@ describe("quality read completeness", () => {
       { data: { rows: [], total: 1 }, error: null },
     ]) {
       session.client = {
-        rpc: async (_name: string, input: { p_source: string }) =>
-          input.p_source === "payments" ? bad : { data: { rows: [], total: 0 }, error: null },
+        rpc: async () => ({ data: { ...emptySnapshot(), payments: bad.data }, error: bad.error }),
       };
       expect(await loadQualityPage("zh", "admin")).toEqual({ status: "unavailable" });
     }
     expect(console.error).toHaveBeenCalledWith("QualitySourceUnavailable", {
       source: "payments",
-      code: "57014",
+      code: "INVALID_RESULT",
     });
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("private payment");
   });

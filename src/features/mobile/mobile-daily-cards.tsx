@@ -5,6 +5,7 @@ import type { DailyBookingRow, UnitRow, CustomerRow, PaymentRow } from "@/types/
 import { MobileTodayWorkspace } from "./mobile-today-workspace";
 
 interface MobileDailyCardsProps {
+  suspended?: boolean;
   dailyUnits: UnitRow[];
   bookings: DailyBookingRow[];
   customers: CustomerRow[];
@@ -26,6 +27,7 @@ interface MobileDailyCardsProps {
 export function MobileDailyCards(props: MobileDailyCardsProps) {
   return (
     <MobileTodayWorkspace
+      suspended={props.suspended}
       dailyUnits={props.dailyUnits}
       bookings={props.bookings}
       customers={props.customers}

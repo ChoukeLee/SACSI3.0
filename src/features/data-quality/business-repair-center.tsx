@@ -7,20 +7,34 @@ import type { Locale } from "@/lib/i18n";
 import type { UnitStatus } from "@/types/domain";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { runBusinessRepair, type BusinessRepairAction } from "./business-repair-actions";
+import {
+  lookupRepairRooms,
+  lookupRepairOrders,
+  runBusinessRepair,
+  type BusinessRepairInput,
+  type RoomChoice,
+  type OrderChoice,
+  type BusinessRepairAction,
+} from "./business-repair-actions";
 
 interface Props {
   locale: Locale;
   userRole?: string;
 }
 
-const actions: { value: BusinessRepairAction; zh: string; fr: string; descriptionZh: string; descriptionFr: string }[] = [
+const actions: {
+  value: BusinessRepairAction;
+  zh: string;
+  fr: string;
+  descriptionZh: string;
+  descriptionFr: string;
+}[] = [
   {
     value: "sync_daily_finance",
     zh: "同步日租账款",
     fr: "Synchroniser finance jour",
-    descriptionZh: "修正最近日租订单的应收、已收和结算状态。",
-    descriptionFr: "Recalcule les créances et paiements du dernier séjour.",
+    descriptionZh: "修正选中日租订单的应收、已收和结算状态。",
+    descriptionFr: "Recalcule les créances et paiements du séjour sélectionné.",
   },
   {
     value: "set_unit_status",
@@ -67,111 +81,242 @@ export function BusinessRepairCenter({ locale, userRole }: Props) {
 
   const selectedAction = actions.find((item) => item.value === action) ?? actions[0];
 
+  const [rooms, setRooms] = useState<RoomChoice[]>([]);
+  const [orders, setOrders] = useState<OrderChoice[]>([]);
+  const [roomId, setRoomId] = useState("");
+  const [orderId, setOrderId] = useState("");
+  const [unresolved, setUnresolved] = useState<BusinessRepairInput | null>(null);
+  const room = rooms.find((x) => x.id === roomId);
+  const needOrder = action !== "set_unit_status";
+  const eligible = orders.filter(
+    (x) =>
+      x.unit_id === roomId &&
+      (action === "undo_check_in"
+        ? x.status === "checked_in"
+        : action === "create_cleaning_task"
+          ? x.status === "checked_out"
+          : true),
+  );
+  const booking = needOrder ? eligible.find((x) => x.id === orderId) : undefined;
+  const t = (a: string, b: string) => (zh ? a : b);
+  const field = "h-10 w-full min-w-0 rounded-lg border bg-background px-3 text-sm";
+  const clear = () => {
+    setRoomId("");
+    setRooms([]);
+    setOrders([]);
+    setOrderId("");
+    setMessage(null);
+  };
+  const search = () =>
+    startTransition(async () => {
+      clear();
+      try {
+        const result = await lookupRepairRooms(unitNo);
+        setRooms(result);
+        if (!result.length)
+          setMessage({ tone: "error", text: t("没有匹配房号。", "Aucun logement trouvé.") });
+      } catch {
+        setMessage({
+          tone: "error",
+          text: t("房间读取失败，请重试。", "Lecture impossible. Réessayez."),
+        });
+      }
+    });
+  const chooseRoom = (id: string) => {
+    setRoomId(id);
+    setOrders([]);
+    setOrderId("");
+    setMessage(null);
+    if (id)
+      startTransition(async () => {
+        try {
+          setOrders(await lookupRepairOrders(id));
+        } catch {
+          setMessage({
+            tone: "error",
+            text: t("订单读取失败，请重选房间。", "Sélectionnez de nouveau le logement."),
+          });
+        }
+      });
+  };
   const submit = () => {
+    if (!room || (needOrder && !booking)) return;
+    const input: BusinessRepairInput = unresolved ?? {
+      action,
+      requestId: crypto.randomUUID(),
+      unit: room,
+      booking,
+      targetStatus: needOrder ? undefined : targetStatus,
+      note,
+    };
     setMessage(null);
     startTransition(async () => {
-      const result = await runBusinessRepair({
-        action,
-        unitNo,
-        targetStatus: action === "set_unit_status" ? targetStatus : undefined,
-        note: note.trim() || undefined,
+      const result = await runBusinessRepair(input).catch(() => ({ state: "unknown" as const }));
+      if (result.state === "unknown" || (unresolved && result.state === "rejected")) {
+        setUnresolved(input);
+        setMessage({
+          tone: "error",
+          text:
+            t(
+              "结果未知，请按原编号核对审计，勿重新办理",
+              "Résultat inconnu. Vérifiez le journal avant toute nouvelle demande",
+            ) +
+            " · " +
+            input.requestId,
+        });
+        return;
+      }
+      setUnresolved(null);
+      if (result.state === "rejected") {
+        clear();
+        setMessage({
+          tone: "error",
+          text:
+            result.reason === "changed"
+              ? t("订单或房态已变化，请重新查询。", "Données modifiées. Actualisez.")
+              : t(
+                  "状态、权限或凭证冲突。请核对原单，未执行修正。",
+                  "Vérifiez la pièce, le statut et les autorisations. Aucune correction.",
+                ),
+        });
+        return;
+      }
+      clear();
+      setNote("");
+      setMessage({
+        tone: "ok",
+        text: t("修正完成", "Correction terminée") + " · " + input.requestId,
       });
-      setMessage({ tone: result.success ? "ok" : "error", text: result.message });
-      if (result.success) router.refresh();
+      router.refresh();
     });
   };
-
   return (
-    <section className="rounded-xl border border-border bg-card text-card-foreground shadow-card">
-      <div className="flex flex-col gap-3 border-b px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex items-start gap-3">
-          <div className="rounded-xl bg-primary/10 p-2 text-primary">
-            <Wrench className="h-5 w-5" />
-          </div>
-          <div>
-            <h2 className="text-sm font-medium tracking-tight text-foreground">{zh ? "业务修正中心" : "Centre de correction"}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {zh ? "把高频运营纠错从代码和数据库操作中拿出来，所有动作都会写入审计日志。" : "Corriger les cas opérationnels fréquents avec audit."}
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold text-muted-foreground">
-          <ShieldCheck className="h-3.5 w-3.5" />
-          {zh ? "仅管理员可执行" : "Admin uniquement"}
-        </div>
+    <section className="space-y-4 rounded-xl border bg-card p-5 shadow-card">
+      <div className="flex flex-wrap justify-between gap-2 text-sm font-medium">
+        <h2 className="flex items-center gap-2">
+          <Wrench size={16} />
+          {t("业务修正中心", "Centre de correction")}
+        </h2>
+        <span className="flex items-center gap-1 text-xs text-muted-foreground">
+          <ShieldCheck size={14} />
+          {t("仅管理员可执行", "Admin uniquement")}
+        </span>
       </div>
-
-      <div className="grid gap-4 px-5 py-5 xl:grid-cols-[1.2fr_1fr]">
-        <div className="grid gap-3 md:grid-cols-[160px_220px_1fr]">
-          <label className="space-y-1.5">
-            <span className="text-xs font-semibold text-muted-foreground">{zh ? "房号" : "Chambre"}</span>
+      <fieldset
+        disabled={isPending || !isAdmin || !!unresolved}
+        className="grid min-w-0 gap-3 text-sm md:grid-cols-2 xl:grid-cols-3"
+      >
+        <label className="min-w-0 space-y-1">
+          <span>{t("房号", "Chambre")}</span>
+          <div className="flex gap-2">
             <input
+              className={field}
               value={unitNo}
-              onChange={(e) => setUnitNo(e.target.value)}
-              placeholder={zh ? "例如 1201" : "ex. 1201"}
-              className="h-10 w-full rounded-lg border bg-background px-3 text-sm shadow-sm outline-none transition focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20"
+              placeholder={t("例如 1201", "ex. 1201")}
+              onChange={(e) => {
+                clear();
+                setUnitNo(e.target.value);
+              }}
             />
-          </label>
-
-          <label className="space-y-1.5">
-            <span className="text-xs font-semibold text-muted-foreground">{zh ? "修正动作" : "Action"}</span>
-            <select
-              value={action}
-              onChange={(e) => setAction(e.target.value as BusinessRepairAction)}
-              className="h-10 w-full rounded-lg border bg-background px-3 text-sm shadow-sm outline-none transition focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20"
-            >
-              {actions.map((item) => (
-                <option key={item.value} value={item.value}>{zh ? item.zh : item.fr}</option>
+            <Button variant="outline" onClick={search} disabled={!unitNo.trim()}>
+              {t("查询", "Chercher")}
+            </Button>
+          </div>
+        </label>
+        <label className="min-w-0 space-y-1">
+          <span>{t("楼栋与房间", "Bâtiment et logement")}</span>
+          <select className={field} value={roomId} onChange={(e) => chooseRoom(e.target.value)}>
+            <option value="">{t("请选择查询结果", "Choisir le logement")}</option>
+            {rooms.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.building.display_name || x.building.code} · {x.unit_no} · {x.id.slice(0, 8)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="min-w-0 space-y-1">
+          <span>{t("修正动作", "Action")}</span>
+          <select
+            className={field}
+            value={action}
+            onChange={(e) => {
+              setOrderId("");
+              setAction(e.target.value as BusinessRepairAction);
+            }}
+          >
+            {actions.map((x) => (
+              <option key={x.value} value={x.value}>
+                {t(x.zh, x.fr)}
+              </option>
+            ))}
+          </select>
+        </label>
+        {needOrder ? (
+          <label className="min-w-0 space-y-1 md:col-span-2">
+            <span>{t("指定订单", "Séjour concerné")}</span>
+            <select className={field} value={orderId} onChange={(e) => setOrderId(e.target.value)}>
+              <option value="">
+                {room && !eligible.length
+                  ? t("暂无符合条件的订单", "Aucun séjour compatible")
+                  : t("请选择订单", "Choisir un séjour")}
+              </option>
+              {eligible.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.check_in} – {x.actual_check_out ?? x.check_out ?? "…"} · {x.status} ·{" "}
+                  {x.id.slice(0, 8)}
+                </option>
               ))}
             </select>
           </label>
-
-          {action === "set_unit_status" ? (
-            <label className="space-y-1.5">
-              <span className="text-xs font-semibold text-muted-foreground">{zh ? "目标房态" : "Statut cible"}</span>
-              <select
-                value={targetStatus}
-                onChange={(e) => setTargetStatus(e.target.value as UnitStatus)}
-                className="h-10 w-full rounded-lg border bg-background px-3 text-sm shadow-sm outline-none transition focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20"
-              >
-                {statuses.map((item) => (
-                  <option key={item.value} value={item.value}>{zh ? item.zh : item.fr}</option>
-                ))}
-              </select>
-            </label>
-          ) : (
-            <label className="space-y-1.5">
-              <span className="text-xs font-semibold text-muted-foreground">{zh ? "备注" : "Note"}</span>
-              <input
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder={zh ? "可选，说明为什么修正" : "Optionnel"}
-                className="h-10 w-full rounded-lg border bg-background px-3 text-sm shadow-sm outline-none transition focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20"
-              />
-            </label>
-          )}
-        </div>
-
-        <div className="flex flex-col gap-3 rounded-xl bg-muted/40 p-4">
-          <div>
-            <p className="text-sm font-medium">{zh ? selectedAction.zh : selectedAction.fr}</p>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              {zh ? selectedAction.descriptionZh : selectedAction.descriptionFr}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button onClick={submit} disabled={!isAdmin || isPending || !unitNo.trim()}>
-              {isPending ? <RotateCw className="h-4 w-4 animate-spin" /> : <Wrench className="h-4 w-4" />}
-              {zh ? "执行修正" : "Exécuter"}
-            </Button>
-            {message && (
-              <span className={cn("text-sm font-semibold", message.tone === "ok" ? "text-emerald-700" : "text-red-600")}>
-                {message.text}
-              </span>
-            )}
-          </div>
-        </div>
+        ) : (
+          <label className="min-w-0 space-y-1">
+            <span>{t("目标房态", "Statut cible")}</span>
+            <select
+              className={field}
+              value={targetStatus}
+              onChange={(e) => setTargetStatus(e.target.value as UnitStatus)}
+            >
+              {statuses.map((x) => (
+                <option key={x.value} value={x.value}>
+                  {t(x.zh, x.fr)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label className="min-w-0 space-y-1">
+          <span>{t("备注", "Note")}</span>
+          <input
+            className={field}
+            maxLength={500}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </label>
+      </fieldset>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          onClick={submit}
+          disabled={!isAdmin || isPending || !room || (needOrder && !booking)}
+        >
+          {isPending ? <RotateCw className="h-4 w-4 animate-spin" /> : <Wrench size={15} />}
+          {unresolved ? t("按原编号重试", "Réessayer à l’identique") : t("执行修正", "Exécuter")}
+        </Button>
+        <span className="text-xs text-muted-foreground">
+          {t(selectedAction.descriptionZh, selectedAction.descriptionFr)}
+        </span>
       </div>
+      {message && (
+        <p
+          role="status"
+          className={cn(
+            "break-all text-sm",
+            message.tone === "ok" ? "text-emerald-700" : "text-red-600",
+          )}
+        >
+          {message.text}
+        </p>
+      )}
     </section>
   );
 }

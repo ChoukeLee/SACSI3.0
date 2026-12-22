@@ -11,6 +11,7 @@ export interface FinanceActualCashRow {
   kind: ActualCashKind;
   cashDirection: "in" | "out";
   category: string;
+  dailyRefund?: "daily_refund" | "daily_partial_refund";
   amountNative: number;
   currency: string;
   bookedAmountXof: number | null;
@@ -91,6 +92,69 @@ const recognizedPayment = (payment: PaymentRow) =>
   receiptSources.has(payment.source_type) ||
   /^(?:lease|sale)_[a-z_]+_expense$/.test(payment.source_type);
 
+// A liability receipt is never rental income. When a specific refund/deposit
+// source contradicts its journal side, keep the entire receipt for review.
+function requiredDirection(source: string) {
+  switch (source) {
+    case "lease_deposit":
+      return "liability_in";
+    case "lease_deposit_refund":
+      return "liability_out";
+    case "lease_rent_refund":
+    case "sale_refund":
+      return "expense";
+  }
+}
+
+// A legacy partial refund references its original receipt in the same column
+// as a correction. Only the latter invalidates the earlier incoming cash.
+export function isLinkedDailyRefund(payment: PaymentRow) {
+  return payment.source_type === "daily_booking" && payment.request_kind === "daily_partial_refund";
+}
+
+function provenDailyRefund(
+  payment: PaymentRow,
+  linked: Ledger[],
+  originals: Map<string, PaymentRow>,
+  reversed: Set<string>,
+): FinanceActualCashRow["dailyRefund"] {
+  if (
+    payment.source_type !== "daily_booking" ||
+    !payment.source_id ||
+    payment.currency !== "XOF" ||
+    !Number.isSafeInteger(payment.amount) ||
+    payment.amount >= 0 ||
+    linked.length !== 1 ||
+    linked[0].direction !== "expense" ||
+    linked[0].category !== "daily_rental" ||
+    linked[0].amount_xof !== -payment.amount
+  )
+    return;
+  if (payment.request_kind === "daily_refund" && !payment.reversal_of_payment_id)
+    return "daily_refund";
+  if (!isLinkedDailyRefund(payment) || !payment.reversal_of_payment_id) return;
+  const original = originals.get(payment.reversal_of_payment_id);
+  if (
+    !original ||
+    reversed.has(original.id) ||
+    original.source_type !== payment.source_type ||
+    original.source_id !== payment.source_id ||
+    original.unit_id !== payment.unit_id ||
+    original.currency !== "XOF" ||
+    original.exchange_rate_to_xof !== 1 ||
+    !Number.isSafeInteger(original.amount) ||
+    original.amount < -payment.amount ||
+    original.reversal_of_payment_id ||
+    ["daily_refund", "daily_partial_refund", "daily_reversal"].includes(
+      original.request_kind ?? "",
+    ) ||
+    (original.payment_method &&
+      !["cash", "check", "bank_transfer", "other"].includes(original.payment_method))
+  )
+    return;
+  return "daily_partial_refund";
+}
+
 /** Only explicit payment links or verified operating cash facts establish cash.
  * Standalone entries and non-cash allocations never become receipts by renaming. */
 export function buildFinanceActualCash({
@@ -125,9 +189,11 @@ export function buildFinanceActualCash({
   };
   const rowsByPayment = new Map<string, Ledger[]>();
   const seenLedger = new Set<string>();
+  const postedPayments = new Set<string>();
   for (const row of ledger) {
     if (seenLedger.has(String(row.id))) continue;
     seenLedger.add(String(row.id));
+    if (typeof row.payment_id === "string") postedPayments.add(row.payment_id);
     if (isNonCashLedgerCategory(row.category)) {
       result.excludedNonCashCount++;
       continue;
@@ -141,12 +207,13 @@ export function buildFinanceActualCash({
     rowsByPayment.set(row.payment_id, linked);
   }
   const seenPayments = new Set<string>();
-  const inconsistentSplits = new Set<string>();
   const paymentMap = new Map(payments.map((payment) => [payment.id, payment]));
   const reversed = new Set([
     ...reversedPaymentIds,
     ...payments.flatMap((payment) =>
-      payment.reversal_of_payment_id ? [payment.reversal_of_payment_id] : [],
+      payment.reversal_of_payment_id && !isLinkedDailyRefund(payment)
+        ? [payment.reversal_of_payment_id]
+        : [],
     ),
   ]);
   const native = new Map<string, { currency: string; incoming: number; outgoing: number }>();
@@ -166,12 +233,23 @@ export function buildFinanceActualCash({
       result.excludedNonCashCount += linked.length;
       continue;
     }
-    const amount = Number(payment.amount),
+    const refund = provenDailyRefund(payment, linked, paymentMap, reversed);
+    const amount = refund ? -payment.amount : Number(payment.amount),
       rate = Number(payment.exchange_rate_to_xof);
     if (
       !valid(amount) ||
       amount <= 0 ||
-      payment.reversal_of_payment_id ||
+      (!refund &&
+        (payment.reversal_of_payment_id ||
+          payment.request_kind === "daily_refund" ||
+          payment.request_kind === "daily_partial_refund")) ||
+      (payment.source_type === "daily_booking" &&
+        (payment.currency !== "XOF" ||
+          !Number.isSafeInteger(amount) ||
+          linked.some(
+            (row) =>
+              row.category !== "daily_rental" || row.direction !== (refund ? "expense" : "income"),
+          ))) ||
       reversed.has(payment.id) ||
       payment.request_kind?.includes("reversal") ||
       !recognizedPayment(payment) ||
@@ -195,6 +273,7 @@ export function buildFinanceActualCash({
     const expected = native ? minorUnits(amount) : booked === null ? null : minorUnits(booked);
     const totals = { income: 0, expense: 0, liability_in: 0, liability_out: 0 };
     let allocated = 0;
+    let invalidSplit = false;
     for (const row of linked) {
       const direction = String(row.direction) as keyof typeof totals;
       // A converted payment may carry historical amount_cny metadata. Only
@@ -211,21 +290,22 @@ export function buildFinanceActualCash({
         piece < 0 ||
         (native && piece === 0)
       ) {
-        inconsistentSplits.add(payment.id);
+        invalidSplit = true;
         break;
       }
       allocated += piece;
       if (!native) totals[direction] += piece;
     }
-    if (inconsistentSplits.has(payment.id) || expected === null || allocated !== expected) {
-      inconsistentSplits.add(payment.id);
+    if (invalidSplit || expected === null || allocated !== expected) {
       result.unverifiedLedgerCount += linked.length;
       continue;
     }
     const directions = new Set(linked.map((row) => String(row.direction)));
+    const required = requiredDirection(payment.source_type);
     if (
-      (directions.has("income") || directions.has("liability_in")) &&
-      (directions.has("expense") || directions.has("liability_out"))
+      (required && (directions.size !== 1 || !directions.has(required))) ||
+      ((directions.has("income") || directions.has("liability_in")) &&
+        (directions.has("expense") || directions.has("liability_out")))
     ) {
       result.unverifiedLedgerCount += linked.length;
       continue;
@@ -248,6 +328,7 @@ export function buildFinanceActualCash({
       kind,
       cashDirection: outgoing ? "out" : "in",
       category: categories.length === 1 ? categories[0] : "payment_bundle",
+      ...(refund ? { dailyRefund: refund } : {}),
       amountNative: amount,
       currency: payment.currency,
       bookedAmountXof: booked,
@@ -324,7 +405,9 @@ export function buildFinanceActualCash({
         const payment = paymentMap.get(link.payment_id);
         if (
           !payment ||
-          inconsistentSplits.has(payment.id) ||
+          // Any posted payment left after duplicate removal failed proof
+          // checks. A linked asset attribution cannot override that result.
+          postedPayments.has(payment.id) ||
           reversed.has(payment.id) ||
           payment.reversal_of_payment_id ||
           payment.request_kind?.includes("reversal") ||

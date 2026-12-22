@@ -17,9 +17,10 @@ import {
   checkIn,
   completeCleaning,
   cancelBooking,
-  recordSupplementaryPayment,
   reversePayment,
 } from "./actions";
+import { PendingDailyPayment, useDailyPayment } from "./use-daily-payment";
+import { businessDate } from "./receipt-analysis-query";
 import { ConfirmDialog } from "@/features/mobile/confirm-dialog";
 import { shouldShowAdvanceReservationPayment } from "./daily-rental-policy";
 import { notifyDailyDataChanged } from "./daily-read-invalidation";
@@ -39,6 +40,8 @@ import { BookingInHouseActions } from "./booking-in-house-actions";
 import { useCheckoutChange } from "./use-checkout-change";
 
 export function BookingPanel({
+  suspended = false,
+  onRetryWindow,
   booking,
   unitId,
   defaultDate,
@@ -70,9 +73,10 @@ export function BookingPanel({
   };
 
   const [saving, setSaving] = useState(false);
+  const { pending, recordSupplementaryPayment } = useDailyPayment(booking?.id);
   const [prepaidAmount, setPrepaidAmount] = useState("");
   const [suppAmount, setSuppAmount] = useState("");
-  const [suppPaymentDate, setSuppPaymentDate] = useState(new Date().toISOString().slice(0, 10));
+  const [suppPaymentDate, setSuppPaymentDate] = useState(() => businessDate());
   const [actionError, setActionError] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; amount: number } | null>(null);
   const [cancelBookingId, setCancelBookingId] = useState<string | null>(null);
@@ -138,8 +142,7 @@ export function BookingPanel({
 
   useEffect(() => {
     if (booking?.status === "checked_out" && hasOutstandingBalance) {
-      setSuppAmount(String(outstanding));
-      setSuppPaymentDate(new Date().toISOString().slice(0, 10));
+      setSuppAmount((value) => value || String(outstanding));
     }
   }, [booking?.id, booking?.status, hasOutstandingBalance, outstanding]);
 
@@ -147,15 +150,16 @@ export function BookingPanel({
 
   const formatError = (message?: string | null) => formatDailyRentalError(message, locale);
   const runPanelAction: RunPanelAction = async (action, options = {}) => {
+    if (suspended || saving) return;
     setSaving(true);
     setActionError("");
-    if (options.clearAdvancedTask) setActiveAdvancedTask(null);
     try {
       const result = await action();
       if (result && result.success === false) {
         setActionError(formatError(result.error ?? "unknownError"));
         return;
       }
+      if (options.clearAdvancedTask) setActiveAdvancedTask(null);
       // Apply the authoritative operation snapshot immediately for responsive UI,
       // then refresh the server component tree to reconcile every related list.
       if (result?.data) onOperationSnapshot?.(result.data);
@@ -184,39 +188,35 @@ export function BookingPanel({
   };
 
   const handleCheckIn = async () => {
-    const prepay = toN(prepaidAmount);
-    const requestId = prepay > 0 ? crypto.randomUUID() : undefined;
-    await runPanelAction(() => checkIn(booking!.id, prepay, requestId), { closeOnSuccess: true });
+    // A typed (or previously rejected) payment is never consent to collect
+    // money through the separate check-in button.
+    await runPanelAction(() => checkIn(booking!.id, 0), { closeOnSuccess: true });
   };
 
   const handleReservationPayment = async () => {
-    const amount = toN(prepaidAmount);
+    const amount = Number(prepaidAmount);
     if (amount <= 0 || amount > outstanding) return;
-    await runPanelAction(() =>
-      recordSupplementaryPayment({
-        bookingId: booking!.id,
+    await runPanelAction(async () => {
+      const result = await recordSupplementaryPayment({
         amount,
         paymentDate: suppPaymentDate || undefined,
-        requestId: crypto.randomUUID(),
-      }),
-    );
-    setPrepaidAmount("");
+      });
+      if (result.success) setPrepaidAmount("");
+      return result;
+    });
   };
 
   const handleSuppPayment = async () => {
-    const amt = toN(suppAmount);
+    const amt = Number(suppAmount);
     if (amt <= 0) return;
     await runPanelAction(
       () =>
         recordSupplementaryPayment({
-          bookingId: booking!.id,
           amount: amt,
           paymentDate: suppPaymentDate || undefined,
-          requestId: crypto.randomUUID(),
         }),
       { closeOnSuccess: true, clearAdvancedTask: true },
     );
-    setSuppAmount("");
   };
 
   const handleCancelBooking = async () => {
@@ -247,7 +247,7 @@ export function BookingPanel({
   };
 
   const handleReversePayment = async () => {
-    if (!deleteTarget || !reversalReason.trim()) return;
+    if (suspended || !deleteTarget || !reversalReason.trim()) return;
     setSaving(true);
     setActionError("");
     try {
@@ -296,7 +296,33 @@ export function BookingPanel({
           if (!saving) onClose();
         }}
       >
-        <div className="space-y-4">
+        {suspended && (
+          <div role="status" className="space-y-3 text-sm">
+            <p>
+              {locale === "zh"
+                ? "草稿已保留，房态核实后可继续办理。"
+                : "Brouillon conservé. Attendez la vérification du calendrier."}
+            </p>
+            {onRetryWindow && (
+              <Button type="button" onClick={onRetryWindow}>
+                {locale === "zh" ? "重新读取房态" : "Actualiser"}
+              </Button>
+            )}
+          </div>
+        )}
+        <fieldset className="min-w-0 space-y-4" disabled={suspended} hidden={suspended}>
+          {!readOnly && booking && (
+            <PendingDailyPayment
+              pending={pending}
+              disabled={saving}
+              locale={locale}
+              onCheck={() =>
+                void runPanelAction(() => recordSupplementaryPayment(null), {
+                  closeOnSuccess: true,
+                })
+              }
+            />
+          )}
           {isNew && (
             <BookingCreateForm
               unitId={unitId}
@@ -741,11 +767,11 @@ export function BookingPanel({
               )}
             </>
           )}
-        </div>
+        </fieldset>
       </RightDrawer>
 
       <ConfirmDialog
-        open={deleteTarget !== null}
+        open={!suspended && deleteTarget !== null}
         onClose={() => {
           if (saving) return;
           setDeleteTarget(null);

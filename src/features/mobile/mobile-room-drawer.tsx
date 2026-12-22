@@ -5,6 +5,8 @@ import { createPortal } from "react-dom";
 import { notifyDailyDataChanged } from "@/features/daily-rentals/daily-read-invalidation";
 import { BookingNotesEditor } from "@/features/daily-rentals/booking-notes-editor";
 import { formatDailyRentalError } from "@/features/daily-rentals/booking-presentation";
+import { PendingDailyPayment, useDailyPayment } from "@/features/daily-rentals/use-daily-payment";
+import { businessDate } from "@/features/daily-rentals/receipt-analysis-query";
 import { allowCancelBooking } from "@/features/daily-rentals/daily-rental-policy";
 import { useRouter } from "next/navigation";
 import {
@@ -33,15 +35,11 @@ import type { UnitStatus } from "@/types/domain";
 import {
   cancelBooking,
   checkOut,
-  recordSupplementaryPayment,
   completeCleaning,
   extendStay,
 } from "@/features/daily-rentals/actions";
 import { updateUnitStatus } from "@/features/units/actions";
-import {
-  type BackgroundOperationReporter,
-  useOptimisticOperation,
-} from "@/hooks/use-optimistic-operation";
+import { useOptimisticOperation } from "@/hooks/use-optimistic-operation";
 
 function displayStatusToUnitStatus(s: RoomState["displayStatus"]): UnitStatus {
   switch (s) {
@@ -91,7 +89,7 @@ interface MobileRoomDrawerProps {
     unitId: string;
     unitStatus: UnitStatus;
   }) => void;
-  onBackgroundOperation?: BackgroundOperationReporter;
+  suspended?: boolean;
 }
 
 type DrawerAction =
@@ -111,12 +109,14 @@ export function MobileRoomDrawer({
   locale,
   readOnly = false,
   onCleaningCompleted,
-  onBackgroundOperation,
+  suspended = false,
 }: MobileRoomDrawerProps) {
   const t = dictionaries[locale].mobile;
   const router = useRouter();
   const [action, setAction] = useState<DrawerAction>(null);
   const [loading, setLoading] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const { pending, recordSupplementaryPayment } = useDailyPayment(room?.booking?.id);
   const [cancellationBookingId, setCancellationBookingId] = useState<string | null>(null);
   const [cancellationError, setCancellationError] = useState<string | null>(null);
   const [paymentAmount, setPaymentAmount] = useState("");
@@ -131,15 +131,17 @@ export function MobileRoomDrawer({
   const { pendingLabel, runOptimisticOperation } = useOptimisticOperation({
     setBusy: setLoading,
     onRefresh: refreshRoom,
-    onError: () => notifyDailyDataChanged(room?.unit.building_id),
-    reportBackgroundOperation: (label, state) => {
-      if (state === "failed") notifyDailyDataChanged(room?.unit.building_id);
-      onBackgroundOperation?.(label, state);
+    clearErrors: () => setActionError(""),
+    onError: (message) => {
+      setActionError(formatDailyRentalError(message, locale));
+      if (action?.type !== "payment" && action?.type !== "extendStay") setAction(null);
+      notifyDailyDataChanged(room?.unit.building_id);
     },
   });
 
   const resetState = useCallback(() => {
     setAction(null);
+    setActionError("");
     setLoading(false);
     setCancellationBookingId(null);
     setCancellationError(null);
@@ -158,13 +160,13 @@ export function MobileRoomDrawer({
   }, []);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || suspended) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = previousOverflow;
     };
-  }, [open]);
+  }, [open, suspended]);
 
   if (!open || !room || !portalTarget) return null;
 
@@ -181,6 +183,7 @@ export function MobileRoomDrawer({
   const confirmCancellation = async () => {
     if (
       readOnly ||
+      suspended ||
       loading ||
       hasKnownPayments ||
       !cancellableBooking ||
@@ -226,7 +229,7 @@ export function MobileRoomDrawer({
   };
 
   const executeAction = async () => {
-    if (readOnly || !action || !room) return;
+    if (readOnly || suspended || loading || !action || !room) return;
     const currentAction = action;
     const currentRoom = room;
     const amount = paymentAmount;
@@ -236,16 +239,9 @@ export function MobileRoomDrawer({
       label,
       async () => {
         if (currentAction.type === "checkout" && currentRoom.booking) {
-          await checkOut(currentRoom.booking.id, {});
+          return checkOut(currentRoom.booking.id, {});
         } else if (currentAction.type === "payment" && currentRoom.booking && amount) {
-          const amt = Math.round(Number(amount));
-          if (amt <= 0)
-            return { success: false, error: locale === "zh" ? "金额无效" : "Montant invalide" };
-          await recordSupplementaryPayment({
-            bookingId: currentRoom.booking.id,
-            amount: amt,
-            requestId: crypto.randomUUID(),
-          });
+          return recordSupplementaryPayment({ amount: Number(amount) });
         } else if (currentAction.type === "cleaning" && currentRoom.cleaningTask) {
           const result = await completeCleaning(currentRoom.cleaningTask.id);
           if (result.success && result.taskId && result.unitId && result.unitStatus) {
@@ -255,6 +251,7 @@ export function MobileRoomDrawer({
               unitStatus: result.unitStatus,
             });
           }
+          return result;
         } else if (currentAction.type === "maintenance") {
           return updateUnitStatus(currentRoom.unit.id, "maintenance", currentRoom.unit.updated_at);
         } else if (currentAction.type === "lock") {
@@ -262,8 +259,7 @@ export function MobileRoomDrawer({
         } else if (currentAction.type === "markAvailable") {
           return updateUnitStatus(currentRoom.unit.id, "available", currentRoom.unit.updated_at);
         } else if (currentAction.type === "extendStay" && currentRoom.booking && checkoutDate) {
-          const currentCheckOut =
-            currentRoom.booking.check_out ?? new Date().toISOString().slice(0, 10);
+          const currentCheckOut = currentRoom.booking.check_out ?? businessDate();
           const newDate = new Date(checkoutDate);
           const oldDate = new Date(currentCheckOut);
           const extraNights = Math.max(
@@ -273,7 +269,7 @@ export function MobileRoomDrawer({
           const extraAmount = Math.round(
             extraNights * Number(currentRoom.booking.nightly_price_xof),
           );
-          await extendStay(
+          return extendStay(
             currentRoom.booking.id,
             checkoutDate,
             extraNights,
@@ -281,14 +277,9 @@ export function MobileRoomDrawer({
             crypto.randomUUID(),
           );
         }
+        return { success: false, error: "dailyTargetChanged" };
       },
-      {
-        background: true,
-        release: () => {
-          resetState();
-          onClose();
-        },
-      },
+      { onSuccess: handleClose },
     );
   };
 
@@ -297,7 +288,13 @@ export function MobileRoomDrawer({
   return createPortal(
     <>
       {/* Overlay */}
-      <div data-mobile-modal="true" className="fixed inset-0 z-panel" onClick={handleClose}>
+      <div
+        hidden={suspended}
+        inert={suspended}
+        data-mobile-modal="true"
+        className="fixed inset-0 z-panel"
+        onClick={loading ? undefined : handleClose}
+      >
         <div className="absolute inset-0 bg-black/20" />
         {/* Bottom sheet */}
         <div
@@ -322,6 +319,7 @@ export function MobileRoomDrawer({
             </div>
             <button
               onClick={handleClose}
+              disabled={loading}
               className="inline-flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
               aria-label={actionLabels.cancel}
             >
@@ -329,7 +327,26 @@ export function MobileRoomDrawer({
             </button>
           </div>
 
+          {actionError && (
+            <p role="alert" className="px-5 py-2 text-sm text-accentRed-600">
+              {actionError}
+            </p>
+          )}
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 pb-[calc(1.5rem+var(--safe-bottom))]">
+            {!readOnly && booking && (
+              <PendingDailyPayment
+                pending={pending}
+                disabled={loading}
+                locale={locale}
+                onCheck={() =>
+                  void runOptimisticOperation(
+                    actionLabels.recordPayment,
+                    () => recordSupplementaryPayment(null),
+                    { onSuccess: handleClose },
+                  )
+                }
+              />
+            )}
             {/* Guest info */}
             {room.customer && (
               <div className="rounded-xl border border-border bg-muted/50 p-3.5 space-y-2">
@@ -432,6 +449,7 @@ export function MobileRoomDrawer({
                     type="number"
                     inputMode="decimal"
                     value={paymentAmount}
+                    disabled={loading}
                     onChange={(e) => setPaymentAmount(e.target.value)}
                     placeholder={actionLabels.recordPaymentPlaceholder}
                     className="flex-1 rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground outline-offset-2 placeholder:text-muted-foreground/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring/60"
@@ -464,7 +482,7 @@ export function MobileRoomDrawer({
                     <DateInput
                       value={extendDate}
                       onChangeValue={setExtendDate}
-                      min={room.booking.check_out ?? new Date().toISOString().slice(0, 10)}
+                      min={room.booking.check_out ?? businessDate()}
                       className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring/60"
                       autoFocus
                     />
@@ -483,7 +501,7 @@ export function MobileRoomDrawer({
             )}
 
             {/* Primary actions */}
-            <div className="space-y-2" hidden={readOnly}>
+            <fieldset disabled={loading} className="min-w-0 space-y-2" hidden={readOnly}>
               {cancellableBooking &&
                 (hasKnownPayments ? (
                   <p className="rounded-xl border border-border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
@@ -605,14 +623,19 @@ export function MobileRoomDrawer({
                   ) : null}
                 </div>
               )}
-            </div>
+            </fieldset>
           </div>
         </div>
       </div>
 
       {/* Confirmation dialogs */}
       <ConfirmDialog
-        open={!readOnly && cancellationBookingId !== null && cancellationBookingId === booking?.id}
+        open={
+          !suspended &&
+          !readOnly &&
+          cancellationBookingId !== null &&
+          cancellationBookingId === booking?.id
+        }
         onClose={() => {
           setCancellationBookingId(null);
           setCancellationError(null);
@@ -636,7 +659,7 @@ export function MobileRoomDrawer({
         )}
       </ConfirmDialog>
       <ConfirmDialog
-        open={!readOnly && action?.type === "checkout"}
+        open={!suspended && !readOnly && action?.type === "checkout"}
         onClose={() => setAction(null)}
         onConfirm={executeAction}
         title={actionLabels.checkOutConfirm}
@@ -645,7 +668,7 @@ export function MobileRoomDrawer({
         loading={loading}
       />
       <ConfirmDialog
-        open={!readOnly && action?.type === "maintenance"}
+        open={!suspended && !readOnly && action?.type === "maintenance"}
         onClose={() => setAction(null)}
         onConfirm={executeAction}
         title={actionLabels.maintenanceConfirm}
@@ -654,7 +677,7 @@ export function MobileRoomDrawer({
         loading={loading}
       />
       <ConfirmDialog
-        open={!readOnly && action?.type === "lock"}
+        open={!suspended && !readOnly && action?.type === "lock"}
         onClose={() => setAction(null)}
         onConfirm={executeAction}
         title={actionLabels.lockConfirm}
@@ -663,7 +686,7 @@ export function MobileRoomDrawer({
         loading={loading}
       />
       <ConfirmDialog
-        open={!readOnly && action?.type === "markAvailable"}
+        open={!suspended && !readOnly && action?.type === "markAvailable"}
         onClose={() => setAction(null)}
         onConfirm={executeAction}
         title={actionLabels.markAvailableConfirm}
@@ -672,7 +695,7 @@ export function MobileRoomDrawer({
         loading={loading}
       />
       <ConfirmDialog
-        open={!readOnly && action?.type === "cleaning"}
+        open={!suspended && !readOnly && action?.type === "cleaning"}
         onClose={() => setAction(null)}
         onConfirm={executeAction}
         title={actionLabels.completeCleaning}

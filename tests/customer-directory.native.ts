@@ -4,7 +4,8 @@ import { resolve } from "node:path";
 import type pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createNativePaymentPostgres } from "./helpers/native-payment-postgres";
-import { installApplicationRebuild } from "./helpers/application-rebuild";
+import { applicationMigrationSql, installApplicationRebuild } from "./helpers/application-rebuild";
+import manifest from "../supabase/baselines/rebuild-manifest.json";
 import {
   decodeCustomerDirectory,
   parseCustomerDirectoryQuery,
@@ -28,10 +29,15 @@ const stay = randomUUID(),
   sharedStay = randomUUID(),
   hiddenStay = randomUUID();
 const migration = "20261019225507_customer_directory_read.sql";
+const archiveStart = "20261222142810_sacsi_customer_archive_boundary.sql";
+const retired = randomUUID(),
+  active = randomUUID(),
+  headerOnly = randomUUID(),
+  archived = randomUUID();
 beforeAll(async () => {
   cluster = await createNativePaymentPostgres();
   db = await cluster.connect();
-  const installed = await installApplicationRebuild(db);
+  const installed = await installApplicationRebuild(db, { beforeMigration: archiveStart });
   if (!installed.includes("20261015222540_contract_workspace_read_models.sql"))
     await db.query(
       readFileSync(
@@ -89,6 +95,36 @@ beforeAll(async () => {
     "insert into lease_contracts(unit_id,customer_id,contract_no,start_date,expected_end_date,payment_cycle,payment_day,monthly_rent_xof,status) select $1,$2,'DIR-MANY-'||n,current_date-n,current_date+300,'monthly',1,100,'terminated' from generate_series(1,27)n",
     [unit, agent],
   );
+
+  // These records predate the archive. Load them before the one-time
+  // backfill, then replay the full remaining, checksum-checked migration set.
+  await db.query(
+    "insert into projects(id,code,display_name,access_mode) values($1,'CIMAC','Retired','restricted')",
+    [retired],
+  );
+  await db.query(
+    "insert into customers(id,name) values($1,'Retired current'),($2,'Retired historical'),($3,'Retired legacy payment')",
+    [active, archived, headerOnly],
+  );
+  await db.query(
+    "insert into project_account_access(project_id,account_id,account_email) values($1,$2,'customer-directory@test.invalid')",
+    [retired, actor],
+  );
+  await db.query("select set_config('app.cimac_profile_request_id',gen_random_uuid()::text,false)");
+  await db.query(
+    `insert into private.cimac_customer_memberships(project_id,customer_id,status,source_reference,recorded_by)
+       values($1,$2,'current','fixture',$5),($1,$3,'archived','fixture',$5),($1,$4,'archived','fixture',$5)`,
+    [retired, active, archived, shared, actor],
+  );
+  await db.query("reset app.cimac_profile_request_id");
+  await db.query(
+    "insert into payments(customer_id,source_type,payment_date,amount,currency,payment_method) values($1,'cimac_legacy',current_date,1,'XOF','cash')",
+    [headerOnly],
+  );
+  const cutover = manifest.overlays.findIndex(({ file }) => file === archiveStart);
+  expect(cutover).toBeGreaterThanOrEqual(0);
+  for (const { file } of manifest.overlays.slice(cutover))
+    await db.query(applicationMigrationSql(file));
 }, 45000);
 afterAll(async () => {
   await cluster?.close();
@@ -281,32 +317,8 @@ it("is stable invoker and grants neither anonymous nor service-role execution", 
 });
 
 it("isolates retired identities without losing unassigned or shared SACSI customers", async () => {
-  const retired = randomUUID(),
-    active = randomUUID(),
-    headerOnly = randomUUID(),
-    archived = randomUUID();
   await db.query("begin");
   try {
-    await db.query(
-      "insert into projects(id,code,display_name,access_mode) values($1,'CIMAC','Retired','restricted')",
-      [retired],
-    );
-    await db.query(
-      "insert into customers(id,name) values($1,'Retired current'),($2,'Retired historical'),($3,'Retired legacy payment')",
-      [active, archived, headerOnly],
-    );
-    await db.query(
-      "insert into payments(customer_id,source_type,payment_date,amount,currency,payment_method) values($1,'cimac_legacy',current_date,1,'XOF','cash')",
-      [headerOnly],
-    );
-    // Seed pre-retirement documentary records before switching to the employee role.
-    await db.query("alter table private.cimac_customer_memberships disable trigger user");
-    await db.query(
-      `insert into private.cimac_customer_memberships(project_id,customer_id,status,source_reference,recorded_by)
-       values($1,$2,'current','fixture',$5),($1,$3,'archived','fixture',$5),($1,$4,'archived','fixture',$5)`,
-      [retired, active, archived, shared, actor],
-    );
-    await db.query("alter table private.cimac_customer_memberships enable trigger user");
     expect((await read({ projectId: "__unassigned__", search: "Retired" })).rows).toEqual([]);
     expect((await read({ projectId: "__unassigned__", search: "Unassigned" })).rows[0].id).toBe(
       unassigned,

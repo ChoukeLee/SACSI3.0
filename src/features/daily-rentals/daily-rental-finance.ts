@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { businessDate } from "./receipt-analysis-query";
 
 /**
  * Centralized financial calculations for daily rental bookings.
@@ -84,7 +85,7 @@ export function computeFinanceState(
 
 export function computeBookingAmountState(
   booking: DailyBookingForFinance,
-  referenceDate = new Date().toISOString().slice(0, 10),
+  referenceDate = businessDate(),
 ): DailyBookingAmountState {
   const effectiveCheckOut = resolveEffectiveCheckOut(booking, referenceDate);
   const nights = Math.max(1, dateDiffDays(booking.check_in, effectiveCheckOut));

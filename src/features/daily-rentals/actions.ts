@@ -18,6 +18,8 @@ import { submitFinanceOperation } from "@/features/finance/finance-operation-ser
 
 import { writeAuditLog } from "@/lib/audit";
 import { isDailyBookingAgentName } from "./daily-booking-agents";
+import { businessDate } from "./receipt-analysis-query";
+import { verifyOperatorPaymentEvidence } from "@/features/business-actions/operator-payment-verification";
 
 // ── Permission guards ──
 async function guardWrite() {
@@ -293,24 +295,60 @@ export async function checkIn(
   return { success: true, data: data as DailyOperationSnapshot };
 }
 
+export async function verifyDailyPayment(input: {
+  bookingId: string; requestId: string; viewerId: string;
+}) {
+  const user = await guardWrite();
+  if (user.id !== input.viewerId) return { state: "unknown" as const };
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("verify_operator_daily_payment", {
+    p_booking_id: input.bookingId,
+    p_request_id: input.requestId,
+  });
+  // Never return the complete payment, audit or booking to a recovery prompt.
+  if (error || data?.evidenceVersion !== 2 || data.booking?.id !== input.bookingId)
+    return { state: "unknown" as const };
+  if (data.payment === null && data.audit === null && data.verified === false)
+    return { state: "missing" as const };
+  const amount = Number(data.payment?.amount);
+  const paymentDate = data.payment?.payment_date;
+  // The client matches the verified amount and date against its stored identity.
+  if (!(amount > 0) || typeof paymentDate !== "string" || !verifyOperatorPaymentEvidence(data, {
+    bookingId: input.bookingId,
+    requestId: input.requestId,
+    actorId: user.id,
+    amountXof: amount,
+    paymentDate,
+    receiptNo: null,
+  }).verified) return { state: "unknown" as const };
+  return { state: "verified" as const, amount, paymentDate: paymentDate as string };
+}
+
 // ── Supplementary payment (for in-house or checked-out daily bookings) ──
 export async function recordSupplementaryPayment(input: {
   bookingId: string; amount: number; paymentDate?: string; receiptNo?: string;
-  requestId: string;
-}): Promise<DailyActionResult> {
+  requestId: string; viewerId: string;
+}): Promise<DailyActionResult & { rejected?: boolean }> {
   const user = await guardWrite();
-  if (input.amount <= 0) return { success: false, error: "金额必须大于 0。" };
+  if (input.viewerId !== user.id) return { success: false, error: "dailySessionChanged", rejected: true };
+  if (!Number.isSafeInteger(input.amount) || input.amount <= 0)
+    return { success: false, error: "invalidPaymentAmount", rejected: true };
   const supabase = await createClient();
   // The database payment RPC accrues open stays inside the same transaction.
   const { data, error } = await supabase.rpc("daily_record_payment_rpc", {
     p_booking_id: input.bookingId,
     p_amount: input.amount,
-    p_payment_date: input.paymentDate ?? new Date().toISOString().slice(0, 10),
+    p_payment_date: input.paymentDate ?? businessDate(),
     p_receipt_no: input.receiptNo ?? null,
     p_request_id: input.requestId,
     p_actor: actorPayload(user),
   });
-  if (error) return { success: false, error: error.message };
+  if (error) {
+    // No transport failure or conflicting request can release an uncertain identity.
+    const rejected = (error.code === "P0001" || error.code === "42501") &&
+      !["requestIdConflict", "paymentAlreadyReversed"].includes(error.message);
+    return { success: false, error: error.message, rejected };
+  }
   return { success: true, data: data as DailyOperationSnapshot };
 }
 
@@ -341,7 +379,7 @@ export async function checkOut(bookingId: string, input: {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("daily_check_out_booking_rpc", {
     p_booking_id: bookingId,
-    p_actual_check_out: input.actualCheckOut ?? new Date().toISOString().slice(0, 10),
+    p_actual_check_out: input.actualCheckOut ?? businessDate(),
     p_final_amount: input.finalAmount ?? null,
     p_discount_amount: input.discountAmount ?? 0,
     p_discount_reason: input.discountReason ?? null,

@@ -11,6 +11,7 @@ import { businessDate } from "./receipt-analysis-query";
 import { decodeCalendarCash, type CalendarCashSummary } from "./calendar-context-model";
 import { DAILY_DATA_CHANGED } from "./daily-read-invalidation";
 import { BackfillLauncher } from "./backfill-launcher";
+import { DailyViewer } from "./daily-viewer";
 import {
   decodeCalendarWindow,
   sameCalendarWindow,
@@ -23,6 +24,7 @@ const MobileDailyCards = dynamic(() =>
 );
 
 interface DailyRentalsResponsiveViewProps {
+  viewerId?: string;
   dailyUnits: UnitRow[];
   unitLookupUnits?: UnitRow[];
   bookings: DailyBookingRow[];
@@ -50,6 +52,7 @@ interface DailyRentalsResponsiveViewProps {
 }
 
 export function DailyRentalsResponsiveView({
+  viewerId,
   dailyUnits: initialDailyUnits,
   unitLookupUnits: initialLookupUnits,
   bookings: initialBookings,
@@ -86,7 +89,7 @@ export function DailyRentalsResponsiveView({
   }, []);
   const serverWindow = useRef(initialWindow);
   const today = businessDate();
-  const canReadCash = ["admin", "finance", "boss"].includes(userRole ?? "");
+  const canReadCash = isDesktop && ["admin", "finance", "boss"].includes(userRole ?? "");
   useEffect(() => {
     const invalidate = (event: Event) => {
       const buildingId = (event as CustomEvent<{ buildingId?: string }>).detail?.buildingId;
@@ -95,8 +98,12 @@ export function DailyRentalsResponsiveView({
       setRetry((value) => value + 1);
     };
     window.addEventListener(DAILY_DATA_CHANGED, invalidate);
+    let lastRestore = -Infinity;
     const restore = () => {
-      if (document.visibilityState === "visible") invalidate(new Event(DAILY_DATA_CHANGED));
+      const now = performance.now();
+      if (document.visibilityState !== "visible" || now - lastRestore < 250) return;
+      lastRestore = now;
+      invalidate(new Event(DAILY_DATA_CHANGED));
     };
     window.addEventListener("focus", restore);
     document.addEventListener("visibilitychange", restore);
@@ -210,12 +217,13 @@ export function DailyRentalsResponsiveView({
   const financeSnapshot = positionSnapshot
     ? { ...positionSnapshot, cash: cashSnapshot?.cash ?? null }
     : undefined;
-  const windowPending = Boolean(
-    initialWindow &&
-    (pending ||
-      !currentWindow ||
-      !sameCalendarWindow(currentWindow, { buildingId: selectedBuildingId, ...range })),
-  );
+  const matchingWindow =
+    !initialWindow ||
+    Boolean(
+      currentWindow &&
+      sameCalendarWindow(currentWindow, { buildingId: selectedBuildingId, ...range }),
+    );
+  const windowPending = pending || !matchingWindow;
 
   useEffect(() => {
     const media = window.matchMedia("(min-width: 1024px)");
@@ -290,38 +298,46 @@ export function DailyRentalsResponsiveView({
           </button>
         )}
       </div>
-    ) : !isDesktop && (windowPending || windowError) ? (
-      <div
-        role={windowError ? "alert" : "status"}
-        className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground"
-      >
-        {windowError
-          ? locale === "zh"
-            ? "日历读取失败，房态未知。"
-            : "Calendrier indisponible ; état inconnu."
-          : locale === "zh"
-            ? "正在读取日历…"
-            : "Chargement du calendrier…"}
-        {windowError && (
-          <button
-            type="button"
-            className="ml-3 underline"
-            onClick={() => setRetry((value) => value + 1)}
-          >
-            {locale === "zh" ? "重试" : "Réessayer"}
-          </button>
-        )}
-      </div>
     ) : !isDesktop ? (
-      <MobileDailyCards
-        dailyUnits={scopedDailyUnits}
-        bookings={scopedBookings}
-        customers={currentCustomers as unknown as CustomerRow[]}
-        payments={scopedPayments as unknown as PaymentRow[]}
-        cleaningTasks={scopedCleaningTasks}
-        locale={locale}
-        readOnly={!["admin", "front_desk", "rental_sales"].includes(userRole ?? "")}
-      />
+      <>
+        {(windowPending || windowError) && (
+          <div
+            role={windowError ? "alert" : "status"}
+            className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground"
+          >
+            {windowError
+              ? locale === "zh"
+                ? "日历读取失败，房态未知。"
+                : "Calendrier indisponible ; état inconnu."
+              : locale === "zh"
+                ? "正在读取日历…"
+                : "Chargement du calendrier…"}
+            {windowError && (
+              <button
+                type="button"
+                className="ml-3 underline"
+                onClick={() => setRetry((value) => value + 1)}
+              >
+                {locale === "zh" ? "重试" : "Réessayer"}
+              </button>
+            )}
+          </div>
+        )}
+        <div hidden={windowPending || windowError}>
+          {matchingWindow && (
+            <MobileDailyCards
+              suspended={windowPending || windowError}
+              dailyUnits={scopedDailyUnits}
+              bookings={scopedBookings}
+              customers={currentCustomers as unknown as CustomerRow[]}
+              payments={scopedPayments as unknown as PaymentRow[]}
+              cleaningTasks={scopedCleaningTasks}
+              locale={locale}
+              readOnly={!["admin", "front_desk", "rental_sales"].includes(userRole ?? "")}
+            />
+          )}
+        </div>
+      </>
     ) : (
       <DailyCalendar
         dailyUnits={scopedDailyUnits}
@@ -374,7 +390,9 @@ export function DailyRentalsResponsiveView({
       >
         {locale === "zh" ? "刷新房态与收款快照" : "Actualiser occupation et paiements"}
       </button>
-      <div key={selectedBuildingId}>{content}</div>
+      <DailyViewer.Provider value={viewerId}>
+        <div key={selectedBuildingId}>{content}</div>
+      </DailyViewer.Provider>
       {userRole === "admin" && (
         <BackfillLauncher
           key={`backfill-${selectedBuildingId}`}

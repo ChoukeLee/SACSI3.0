@@ -85,6 +85,7 @@ it("maps rent-specific receipt counts and each original currency without includi
   const cash = await loadRentalCash(projectId, rentalHomePeriod(undefined, params.today));
   expect(mocks.cash).toHaveBeenCalledExactlyOnceWith({
     projectId,
+    summaryOnly: true,
     dateFrom: "2026-11-01",
     dateTo: "2026-11-11",
   });
@@ -158,6 +159,7 @@ it.each([
     expect(result.month).toBe(month);
     expect(mocks.cash).toHaveBeenCalledExactlyOnceWith({
       projectId,
+      summaryOnly: true,
       dateFrom: `${month}-01`,
       dateTo: end,
     });
@@ -171,6 +173,7 @@ it("falls back from a future requested period and caps current-month cash at the
   expect(result.month).toBe("2026-11");
   expect(mocks.cash).toHaveBeenCalledExactlyOnceWith({
     projectId,
+    summaryOnly: true,
     dateFrom: "2026-11-01",
     dateTo: "2026-11-11",
   });

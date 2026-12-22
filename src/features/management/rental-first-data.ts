@@ -33,7 +33,7 @@ export async function loadRentalCash(
   { dateFrom, dateTo }: RentalPeriod,
 ): Promise<RentalHomeCash | null> {
   try {
-    const actual = await getFinanceActualCash({ projectId, dateFrom, dateTo });
+    const actual = await getFinanceActualCash({ projectId, dateFrom, dateTo, summaryOnly: true });
     return {
       rentIncomeXof: actual.rentIncomeXof,
       expenseXof: actual.expenseXof,

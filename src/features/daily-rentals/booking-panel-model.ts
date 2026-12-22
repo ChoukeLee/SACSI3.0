@@ -5,6 +5,8 @@ import type { CustomerSummary } from "./customer-summary";
 import type { DailyOperationSnapshot } from "./actions";
 
 export interface BookingPanelProps {
+  suspended?: boolean;
+  onRetryWindow?: () => void;
   booking: DailyBookingRow | null;
   unitId: string | null;
   defaultDate?: string;

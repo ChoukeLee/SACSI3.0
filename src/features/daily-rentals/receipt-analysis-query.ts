@@ -11,13 +11,14 @@ import type {
 const DAY = 86_400_000;
 export const RECEIPT_PAGE_SIZE = 50;
 export class ReceiptQueryError extends Error {}
+const dailyCalendar = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Africa/Abidjan",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
 export function businessDate(now = new Date()) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Africa/Abidjan",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(now);
+  const parts = dailyCalendar.formatToParts(now);
   const part = (type: string) => parts.find((value) => value.type === type)?.value;
   return `${part("year")}-${part("month")}-${part("day")}`;
 }

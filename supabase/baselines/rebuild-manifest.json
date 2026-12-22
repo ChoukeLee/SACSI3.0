@@ -389,6 +389,30 @@
     {
       "file": "20261222142932_retire_cimac_workspace.sql",
       "sha256": "94ac9f33361703522a23665607cf9af7bcb8fcddb1a3de5eae0ff09258e3c800"
+    },
+    {
+      "file": "20261222173824_sacsi_restore_parity.sql",
+      "sha256": "4e1595ab52b0aaa2e29033ac9654be9f08af273bfcae62b522afa29b1687c71d"
+    },
+    {
+      "file": "20261222173854_unify_asset_evidence_and_customer_scope.sql",
+      "sha256": "2965a27bb5226b5473d70051c66e33c8de1ac266f905930dbb52bb211dc591a1"
+    },
+    {
+      "file": "20261222174013_sacsi_reconciliation_and_repair.sql",
+      "sha256": "934f242c721ec04d24ba99b93450e6c90efc71422d129af3af456bcf6e4f3f3e"
+    },
+    {
+      "file": "20261222174047_sacsi_actual_cash_evidence.sql",
+      "sha256": "be8d8d7c7f5ef88edfab99bb49751eb4373f62bf69966ef518200237872f3434"
+    },
+    {
+      "file": "20261222174329_sacsi_precise_admin_repair.sql",
+      "sha256": "256260415573e5867791ab7f337822bf5d4d65887c7a0d5266b77c3400043f7c"
+    },
+    {
+      "file": "20261222174745_keep_full_lease_receipt_sequence.sql",
+      "sha256": "10f74e1efce94d60f774b64c5b98e39136be17de1c6aea643722434591e287e0"
     }
   ],
   "excluded": [

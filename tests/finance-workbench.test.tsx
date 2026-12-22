@@ -294,6 +294,52 @@ describe("finance checking workbench", () => {
     expect(host.querySelector("table")).toBeNull();
     expect(host.textContent).not.toContain("90,000,000");
   });
+  it("keeps paid installments pending review and shows allocation evidence without applying it", async () => {
+    await render({
+      mode: "reconciliation",
+      result: null,
+      reconciliation: {
+        available: true,
+        count: 2,
+        issues: [
+          {
+            code: "sale_schedule_unlinked",
+            entity_id: "s-1",
+            evidence: {
+              type: "sale",
+              contract: "TEST-101",
+              date: "2026-12-01",
+              unit: "A",
+              status: "paid",
+              installment: 2,
+              amountXof: 100,
+              matches: 1,
+            },
+          },
+          {
+            code: "allocation_amount_mismatch",
+            entity_id: "p-1",
+            evidence: {
+              type: "payment",
+              unit: "B",
+              receipt: "TEST-P",
+              date: "2026-12-03",
+              amount: 100,
+              currency: "XOF",
+              allocatedXof: 40,
+              ledgerMatches: true,
+              links: [{ id: "r-1", date: "2026-12-01", amountXof: 40 }],
+            },
+          },
+        ],
+      },
+    });
+    expect(host.textContent).toContain("计划已标记为已付");
+    expect(host.textContent).toContain("候选应收 1 条");
+    expect(host.textContent).toContain("差额 60");
+    expect(host.textContent).toContain("有等额收入流水");
+    expect(host.textContent).toContain("r-1");
+  });
   it("reconciliation errors are unavailable, never zero-issue success", async () => {
     await render({
       mode: "reconciliation",

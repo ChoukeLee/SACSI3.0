@@ -99,6 +99,59 @@ it("reuses the request ID when an unknown save result is retried without changin
   }
 });
 
+it("shows workbook evidence without extending it to future receipts or disabling staff review", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const data: AssetOperationsData = {
+    projectId: "project",
+    canWrite: true,
+    assets: [
+      {
+        id: "sample",
+        projectId: "project",
+        unitId: null,
+        code: "A01",
+        name: "Synthetic",
+        group: "office",
+        sourceRefs: ["sample.xlsx!A2"],
+        verification: "verified",
+        sourceVerification: "pending",
+        confirmationBasis: "sacsi-inventory-v1",
+        monthlyRentNative: null,
+        rentCurrency: null,
+        costCoverageThrough: null,
+        updatedAt: "2026-11-07T00:00:00Z",
+      },
+    ],
+    entries: [],
+  };
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <AssetOperationsWorkspace
+          data={data}
+          locale="zh"
+          initialPeriod={assetReportPeriod("month", "2026-11")}
+          today="2026-11-07"
+          canImport={false}
+        />,
+      ),
+    );
+    expect(host.textContent).toContain("历史工作簿已核实");
+    expect(host.textContent).toContain("补录人工核实");
+    expect(
+      host.querySelector<HTMLOptionElement>('select[name="verification"] option[value="verified"]')
+        ?.disabled,
+    ).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("exports deposit totals and net metrics alongside the same filtered source entries", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   let savedBlob: Blob | null = null;

@@ -17,7 +17,86 @@ export interface FinanceBuildingOption {
 export interface FinanceReconciliation {
   available: boolean;
   count: number | null;
-  issues: { code: string; entity_id: string }[];
+  offset?: number;
+  issues: { code: string; entity_id: string; evidence?: ReviewEvidence }[];
+}
+
+type ReviewEvidence =
+  | {
+      type: "sale";
+      contract: string | null;
+      installment: number;
+      status: string;
+      matches: number;
+      unit: string;
+      date: string;
+      amountXof: number;
+    }
+  | {
+      type: "payment";
+      receipt: string | null;
+      unit: string;
+      date: string;
+      amount: number;
+      currency: string;
+      allocatedXof: number;
+      ledgerMatches: boolean;
+      links: { id: string; date: string | null; amountXof: number }[];
+    };
+
+function reviewEvidence(raw: unknown): ReviewEvidence {
+  const e = object(raw);
+  const invalid = () => {
+    throw new Error("FinanceReconciliationUnavailable");
+  };
+  if (typeof e.date !== "string" || typeof e.unit !== "string") return invalid();
+  const common = { date: e.date, unit: e.unit };
+  if (
+    e.type === "sale" &&
+    typeof e.status === "string" &&
+    (typeof e.contract === "string" || e.contract === null) &&
+    Number.isSafeInteger(e.matches) &&
+    Number(e.matches) >= 0
+  )
+    return {
+      ...common,
+      type: "sale",
+      contract: e.contract,
+      installment: financeNumber(e.installment),
+      matches: Number(e.matches),
+      status: e.status,
+      amountXof: financeNumber(e.amountXof),
+    };
+  if (
+    e.type !== "payment" ||
+    typeof e.ledgerMatches !== "boolean" ||
+    typeof e.currency !== "string" ||
+    !Array.isArray(e.links) ||
+    !(typeof e.receipt === "string" || e.receipt === null)
+  )
+    return invalid();
+  const links = e.links.map((row) => {
+    const a = object(row);
+    if (typeof a.id !== "string" || !(typeof a.date === "string" || a.date === null))
+      return invalid();
+    return { id: a.id, date: a.date, amountXof: financeNumber(a.amountXof) };
+  });
+  if (
+    !links.length ||
+    Math.round(links.reduce((n, l) => n + l.amountXof, 0) * 100) !==
+      Math.round(financeNumber(e.allocatedXof) * 100)
+  )
+    return invalid();
+  return {
+    ...common,
+    type: "payment",
+    receipt: e.receipt,
+    currency: e.currency,
+    links,
+    ledgerMatches: e.ledgerMatches,
+    allocatedXof: financeNumber(e.allocatedXof),
+    amount: financeNumber(e.amount),
+  };
 }
 
 function object(value: unknown): Record<string, unknown> {
@@ -130,9 +209,24 @@ export function decodeFinanceReconciliation(value: unknown): FinanceReconciliati
       !issue.entity_id
     )
       throw new Error("FinanceReconciliationUnavailable");
-    return { code: issue.code, entity_id: issue.entity_id };
+    return {
+      code: issue.code,
+      entity_id: issue.entity_id,
+      ...(issue.evidence == null ? {} : { evidence: reviewEvidence(issue.evidence) }),
+    };
   });
-  return { available: true, count: Number(row.count), issues };
+  const offset = row.offset ?? 0;
+  if (
+    typeof offset !== "number" ||
+    !Number.isSafeInteger(offset) ||
+    offset < 0 ||
+    offset % 100 ||
+    (row.offset !== undefined &&
+      (issues.length !== Math.min(Number(row.count) - offset, 100) ||
+        (offset > 0 && !issues.length)))
+  )
+    throw new Error("FinanceReconciliationUnavailable");
+  return { available: true, count: Number(row.count), issues, ...(offset ? { offset } : {}) };
 }
 export function financeWorkbenchHref(
   query: FinanceWorkbenchQuery,

@@ -84,18 +84,20 @@ function textFor(row: FindingRow, locale: Locale) {
       description: zh
         ? "收款已存在，但没有对应总账分录。"
         : "Le paiement existe sans écriture correspondante.",
-      action: zh ? "补建对应总账分录。" : "Créer l’écriture de grand livre correspondante.",
+      action: zh
+        ? "待核收款方式与凭证。抵扣等非现金事项不得补作现金流入。"
+        : "Vérifier la pièce et le mode. Ne pas inscrire une compensation en encaissement.",
     };
   }
   if (row.issue_key.startsWith("sale_missing_receivable:")) {
     return {
       title: zh ? "有效出售合同缺少应收" : "Vente active sans créance",
       description: zh
-        ? `合同总额 ${amount}，未找到有效应收记录。`
-        : `Montant du contrat ${amount}, aucune créance active trouvée.`,
+        ? "未找到有效应收记录，合同原币和金额待核。"
+        : "Aucune créance active. Devise et montant d’origine à vérifier.",
       action: zh
-        ? "先核实合同总额，再生成出售应收。"
-        : "Vérifier le montant du contrat puis générer la créance.",
+        ? "待核原币合同、历史已付与剩余金额，勿按合同总额重复生成应收。"
+        : "Vérifier la devise, les versements et le solde avant de créer une créance.",
     };
   }
   if (row.issue_key.startsWith("lease_sale_overlap:"))
@@ -147,6 +149,10 @@ export function mapDatabaseFinding(row: FindingRow, locale: Locale): QualityIssu
 async function readQualitySnapshot(source = "findings") {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("database_quality_read_rpc", { p_source: source });
+  return checkedRows(data, error, source);
+}
+
+function checkedRows(data: unknown, error: { code?: string } | null, source: string) {
   if (error) {
     console.error("QualitySourceUnavailable", {
       source,
@@ -185,9 +191,11 @@ export async function fetchDatabaseQualityIssues(locale: Locale): Promise<Qualit
 }
 
 export async function fetchDatabaseQualitySnapshot(locale: Locale) {
-  // Findings are the expensive multi-table scan. Complete it alone before the
-  // remaining independent sources; never multiply its cost with page/count reads.
-  const databaseIssues = await fetchDatabaseQualityIssues(locale);
+  const client = await createClient();
+  const { data, error } = await client.rpc("sacsi_quality_snapshot_rpc");
+  const databaseIssues = (checkedRows(data?.findings, error, "findings") as FindingRow[]).map(
+    (row) => mapDatabaseFinding(row, locale),
+  );
   const keys: (keyof QualitySources)[] = [
     "units",
     "customers",
@@ -202,13 +210,7 @@ export async function fetchDatabaseQualitySnapshot(locale: Locale) {
     "auditLogs",
   ];
   const sources: Partial<Record<keyof QualitySources, Record<string, unknown>[]>> = {};
-  for (let index = 0; index < keys.length; index += 2) {
-    const batch = keys.slice(index, index + 2);
-    const rows = await Promise.all(
-      batch.map(async (key) => [key, await readQualitySnapshot(key)] as const),
-    );
-    for (const [key, values] of rows) sources[key] = values;
-  }
+  for (const key of keys) sources[key] = checkedRows(data?.[key], null, key);
   return { sources: sources as unknown as QualitySources, databaseIssues };
 }
 const supersededPrefixes = [

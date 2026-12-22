@@ -1,5 +1,6 @@
 "use client";
 import { CalendarFinancePanel } from "./calendar-finance-panel";
+import { businessDate } from "./receipt-analysis-query";
 import dynamic from "next/dynamic";
 
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
@@ -19,6 +20,7 @@ import {
   resolveRangeStart,
   resolveRangeEnd,
   formatRangeLabel,
+  calendarDay,
   startOfDay,
   addDays,
   toDateStr,
@@ -139,7 +141,7 @@ export function DailyCalendar({
   const canCreateBooking = userRole === "admin" || userRole === "rental_sales";
   const canOperateDaily =
     userRole === "admin" || userRole === "front_desk" || userRole === "rental_sales";
-  const [anchorDate, setAnchorDate] = useState(() => new Date());
+  const [anchorDate, setAnchorDate] = useState(() => calendarDay(businessDate()));
   const [viewMode, setViewMode] = useState<ViewMode>("day");
   const [roomFilter, setRoomFilter] = useState<RoomFilter>("all");
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
@@ -292,8 +294,8 @@ export function DailyCalendar({
   }, [serverBookings, payments, cleaningTasks, dailyUnits]);
 
   const localeStr = locale === "fr" ? "fr-FR" : "zh-CN";
-  const todayStr = toDateStr(new Date());
-  const tomorrowStr = toDateStr(new Date(Date.now() + 86400000));
+  const todayStr = businessDate();
+  const tomorrowStr = toDateStr(addDays(calendarDay(todayStr), 1));
 
   const { visibleDays, rangeLabel } = useMemo(() => {
     const start = resolveRangeStart(anchorDate, viewMode);
@@ -670,14 +672,14 @@ export function DailyCalendar({
   );
 
   const goToToday = useCallback(() => {
-    setAnchorDate(new Date());
+    setAnchorDate(calendarDay(businessDate()));
   }, []);
 
   const setMode = useCallback((mode: ViewMode) => {
     setViewMode(mode);
     setAnchorDate((prev) => {
       if (mode === "month") return new Date(prev.getFullYear(), prev.getMonth(), 1);
-      return new Date();
+      return calendarDay(businessDate());
     });
   }, []);
 
@@ -711,10 +713,10 @@ export function DailyCalendar({
             <div className={TOOLBAR_META}>
               <CalendarDays className="h-4 w-4 text-muted-foreground" />
               <span>
-                {new Date(todayStr).toLocaleDateString(locale === "fr" ? "fr-FR" : "zh-CN")}
+                {calendarDay(todayStr).toLocaleDateString(locale === "fr" ? "fr-FR" : "zh-CN")}
               </span>
               <span className="text-xs font-medium text-muted-foreground">
-                {new Date(todayStr).toLocaleDateString(locale === "fr" ? "fr-FR" : "zh-CN", {
+                {calendarDay(todayStr).toLocaleDateString(locale === "fr" ? "fr-FR" : "zh-CN", {
                   weekday: "long",
                 })}
               </span>
@@ -1099,9 +1101,11 @@ export function DailyCalendar({
         </div>
       </section>
 
-      {!windowPending && !windowError && (panelBooking || newBookingUnitId) && (
+      {(panelBooking || newBookingUnitId) && (
         <BookingPanel
-          key={tick}
+          key={`${tick}:${panelBooking?.id ?? newBookingUnitId}`}
+          suspended={windowUnavailable}
+          onRetryWindow={windowError ? onRetryWindow : undefined}
           booking={panelBooking}
           unitId={newBookingUnitId ?? panelBooking?.unit_id ?? null}
           defaultDate={newBookingDate ?? undefined}
