@@ -8,7 +8,8 @@ it("keeps disputed receipts open, requires the exact room and order and rolls ba
   const cluster = await createNativePaymentPostgres();
   try {
     const db = await cluster.connect();
-    await installApplicationRebuild(db);
+    const bounded = "20261222181057_bound_reconciliation_checks.sql";
+    await installApplicationRebuild(db, { beforeMigration: bounded });
     await db.query(applicationMigrationSql("20261222173824_sacsi_restore_parity.sql"));
     const admin = randomUUID(),
       desk = randomUUID(),
@@ -99,6 +100,28 @@ it("keeps disputed receipts open, requires the exact room and order and rolls ba
     await expect(db.query("select sacsi_quality_snapshot_rpc()")).rejects.toThrow(
       "qualityPermissionDenied",
     );
+    await login(admin);
+    const pages = async () =>
+      (
+        await db.query(
+          "select finance_reconciliation_rpc() first, finance_reconciliation_page_rpc(100) rest",
+        )
+      ).rows[0];
+    const before = await pages();
+    await db.query("reset role");
+    await db.query(applicationMigrationSql(bounded));
+    await login(admin);
+    expect(await pages()).toEqual(before);
+    // This fixture has 101 schedules but no components. Executing a component
+    // proof even once would signal that the row-by-row scan has returned.
+    await db.query("reset role");
+    await db.query("begin");
+    await db.query(`create or replace function private.sale_components_valid(p_schedule uuid)
+      returns boolean language plpgsql stable security invoker set search_path='' as $$
+      begin raise exception 'unexpectedComponentScan'; end $$`);
+    await login(admin);
+    expect(await pages()).toEqual(before);
+    await db.query("rollback");
     await login(admin);
     const first = decodeFinanceReconciliation(
       (await db.query("select finance_reconciliation_rpc() r")).rows[0].r,

@@ -413,6 +413,10 @@
     {
       "file": "20261222174745_keep_full_lease_receipt_sequence.sql",
       "sha256": "10f74e1efce94d60f774b64c5b98e39136be17de1c6aea643722434591e287e0"
+    },
+    {
+      "file": "20261222181057_bound_reconciliation_checks.sql",
+      "sha256": "7d997ec3aae16f4a66711f4f36b24377709bdfb423004a717a512bb92143c958"
     }
   ],
   "excluded": [
