@@ -193,17 +193,16 @@ describe("LeaseWorkbenchInspector single contract dossier", () => {
     expect(fact("Jour de règlement")).toBe("Le lendemain de la période payée");
   });
 
-  it("preserves the existing day for non-apartments, other projects and CIMAC", async () => {
+  it("preserves the existing day for non-apartments and other projects", async () => {
     for (const overrides of [
       { projectCode: "SACSI", unit: { ...apartmentUnit, asset_subtype: "office" as const } },
       { projectCode: "OTHER", unit: apartmentUnit },
-      { workArea: "cimac" as const, projectCode: "CIMAC", unit: apartmentUnit },
     ]) {
       await render({
         ...overrides,
         contract: { ...contract, payment_day: 5, payment_day_confirmed: false },
       });
-      if (overrides.workArea !== "cimac") await tab("资料");
+      await tab("资料");
       expect(fact("约定付款日")).toBe("5 号");
     }
   });
@@ -588,13 +587,6 @@ describe("LeaseWorkbenchInspector single contract dossier", () => {
     expect(close).toBeTruthy();
     await act(async () => close.click());
     expect(onClose).toHaveBeenCalledTimes(1);
-    await render({ workArea: "cimac", embedded: true, onClose });
-    expect(host.querySelector('button[aria-label="关闭预览"]')).toBeTruthy();
-    expect([...host.querySelectorAll('[role="tab"]')].map((item) => item.textContent)).toEqual([
-      "合同",
-      "账务",
-      "记录",
-    ]);
   });
 
   it("prevents every disclosed operation while busy and removes stale operations on loading or error", async () => {
@@ -690,22 +682,6 @@ describe("LeaseWorkbenchInspector single contract dossier", () => {
     expect(fact("已收租金")).toBe("12 万西法");
   });
 
-  it("preserves the CIMAC contract-oriented dossier and incomplete-date follow-up", async () => {
-    await render({ workArea: "cimac", contract: { ...contract, expected_end_confirmed: false } });
-    expect(host.querySelector('aside[aria-label="合同预览"]')).not.toBeNull();
-    expect([...host.querySelectorAll('[role="tab"]')].map((item) => item.textContent)).toContain(
-      "合同",
-    );
-    expect([...host.querySelectorAll('[role="tab"]')].map((item) => item.textContent)).toEqual([
-      "合同",
-      "账务",
-      "记录",
-    ]);
-    expect(host.querySelector('section[aria-label="建议下一步"]')?.textContent).toContain(
-      "核实合同资料",
-    );
-  });
-
   it("does not turn an empty XOF deposit slot on a native rental into an exemption", async () => {
     await render({
       contract: {
@@ -761,24 +737,6 @@ describe("LeaseWorkbenchInspector single contract dossier", () => {
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("无法读取");
     expect(host.textContent).not.toContain(contract.contract_no);
     expect(host.querySelector("button")).toBeNull();
-  });
-
-  it("keeps the CIMAC registered status and formal end-date details without inferring a move-out", async () => {
-    await render({ workArea: "cimac" });
-    expect(host.textContent).toContain("生效中");
-    expect(host.textContent).not.toContain("已终止");
-    expect(fact("预计到期")).toBe("2026-10-01");
-    expect(host.textContent).toContain("合同到期不等于已退租");
-    await render({ workArea: "cimac", contract: { ...contract, expected_end_confirmed: false } });
-    expect(fact("预计到期")).toBe("待确认");
-    await render({ workArea: "cimac", contract: { ...contract, expected_end_date: "2099-12-31" } });
-    expect(fact("预计到期")).toBe("长期");
-    expect(fact("原登记日期")).toBe("2099-12-31");
-    await render({
-      workArea: "cimac",
-      contract: { ...contract, expected_end_date: "2099-12-31", expected_end_confirmed: false },
-    });
-    expect(fact("预计到期")).toBe("待确认");
   });
 
   it.each([
@@ -945,25 +903,6 @@ describe("LeaseWorkbenchInspector single contract dossier", () => {
     expect(host.textContent).not.toContain("0 万西法");
   });
 
-  it("suggests verifying managed overdue receivables before draft or expiry follow-up", async () => {
-    await render({
-      workArea: "cimac",
-      contract: { ...contract, status: "draft" },
-      summary: {
-        total: 100,
-        paid: 0,
-        outstanding: 100,
-        overdue: 100,
-        nextDue: "2026-10-01",
-        count: 1,
-      },
-    });
-    const suggestion = host.querySelector('section[aria-label="建议下一步"]');
-    expect(suggestion?.textContent).toContain("核对逾期应收与实收");
-    expect(suggestion?.textContent).not.toContain("核实合同资料");
-    expect(suggestion?.querySelector("button")).toBeNull();
-  });
-
   it("keeps Excel rental records readable when formal contract dates are incomplete", async () => {
     await render({ contract: { ...contract, status: "draft", attachment_url: null } });
     await tab("概览");
@@ -980,34 +919,6 @@ describe("LeaseWorkbenchInspector single contract dossier", () => {
     await tab("资料");
     expect(fact("登记租期")).toBe("2026-01-01 → 待确认");
     expect(host.textContent).not.toContain("确认续租");
-  });
-
-  it("suggests confirming arrangements for active confirmed expiries within 30 days, not long-term or later dates", async () => {
-    await render({ workArea: "cimac", contract: { ...contract, expected_end_date: "2026-11-18" } });
-    expect(host.querySelector('section[aria-label="建议下一步"]')?.textContent).toContain(
-      "确认续租 / 退租安排",
-    );
-    expect(host.querySelector('section[aria-label="建议下一步"]')?.textContent).toContain(
-      "不代表已经退租",
-    );
-    for (const expected_end_date of ["2026-11-19", "2099-12-31"]) {
-      await render({ workArea: "cimac", contract: { ...contract, expected_end_date } });
-      expect(host.querySelector('section[aria-label="建议下一步"]')?.textContent).toContain(
-        "查看合同与账务",
-      );
-      expect(host.querySelector('section[aria-label="建议下一步"]')?.textContent).not.toContain(
-        "确认续租",
-      );
-    }
-  });
-
-  it("keeps follow-up suggestions French and read-only without another full-detail link", async () => {
-    await render({ workArea: "cimac", locale: "fr" });
-    const suggestion = host.querySelector('section[aria-label="Prochaine étape suggérée"]');
-    expect(suggestion?.textContent).toContain("Confirmer la suite du bail");
-    expect(suggestion?.querySelector("button")).toBeNull();
-    expect(host.textContent).not.toContain("Ouvrir le dossier / Gérer");
-    expect(host.querySelector('[role="dialog"]')).toBeNull();
   });
 
   it("preserves the complete record history, original currency evidence and contract terms", async () => {
@@ -1085,51 +996,8 @@ describe("LeaseWorkbenchInspector single contract dossier", () => {
     await viewPayment("offset");
     expect(host.textContent).toContain("非现金抵扣");
   });
-
-  it("shows only this contract's allocation of a shared customer receipt in cash and record history", async () => {
-    const contractId = "33333333-3333-4333-8333-333333333333";
-    const customerId = "55555555-5555-4555-8555-555555555555";
-    const shared = {
-      ...payment(),
-      id: "11111111-1111-4111-8111-111111111111",
-      customer_id: customerId,
-      unit_id: null,
-      source_id: customerId,
-      source_type: "cimac_customer_collection",
-      amount: 640000,
-      exchange_rate_to_xof: 1,
-      native_settlement: false,
-      request_kind: "cimac_customer_collection",
-      request_id: "22222222-2222-4222-8222-222222222222",
-      reversal_of_payment_id: null,
-      receipt_no: "ONE-ACTUAL-RECEIPT",
-      actual_collector: "测试实收人",
-      cimac_contract_allocation: {
-        contractId,
-        amount: "600000",
-        currency: "XOF",
-        receivableIds: ["77777777-7777-4777-8777-777777777777"],
-      },
-    };
-    await render({
-      workArea: "cimac",
-      contract: { ...contract, id: contractId, customer_id: customerId },
-      payments: [shared],
-      initialSection: "finance",
-    });
-    expect(fact("已录经营收款")).toBe("600,000 XOF");
-    await tab("收付款");
-    expect(host.querySelectorAll("tr[data-lease-payment-id], ol li")).toHaveLength(1);
-    expect(host.textContent).toContain("客户总账 · 本合同分配");
-    expect(host.textContent).toContain("+600,000 XOF");
-    expect(host.textContent).toContain("ONE-ACTUAL-RECEIPT");
-    expect(host.textContent).toContain("不复制整笔实收");
-    expect(host.textContent).not.toContain("640,000");
-    expect(host.textContent).toContain("测试实收人");
-  });
-
   it.each(["refund", "reversal"] as const)(
-    "shows %s as a separate negative contract share, preserving the original receipt without a doubled minus",
+    "keeps a historical %s share and its original payment reference readable without a retired link",
     async (kind) => {
       const contractId = "33333333-3333-4333-8333-333333333333";
       const customerId = "55555555-5555-4555-8555-555555555555";
@@ -1174,26 +1042,22 @@ describe("LeaseWorkbenchInspector single contract dossier", () => {
         },
       };
       await render({
-        workArea: "cimac",
         contract: { ...contract, id: contractId, customer_id: customerId },
         payments: [original, child],
         initialSection: "finance",
       });
-      expect(fact("已录经营收款")).toBe(kind === "refund" ? "600,000 XOF" : "0 XOF");
-      if (kind === "refund") expect(fact("已录经营支出")).toBe("20,000 XOF");
-      await tab("收付款");
-      expect(host.textContent).toContain("+600,000 XOF");
-      expect(host.textContent).toContain(kind === "refund" ? "−20,000 XOF" : "−600,000 XOF");
-      expect(host.textContent).not.toMatch(/\+[-−]|−-/);
+      expect(host.textContent).toContain("+60 万西法");
+      expect(host.textContent).toContain(kind === "refund" ? "−2 万西法" : "−60 万西法");
+      expect(host.textContent).not.toContain("64 万西法");
       expect(host.textContent).toContain(
         kind === "refund" ? "本合同实际退款" : "错误收款冲正（非现金）",
       );
+      await viewPayment(originalId);
       expect(host.textContent).toContain("ORIGINAL-RECEIPT");
+      await viewPayment(child.id);
       expect(host.textContent).toContain("CHILD-CORRECTION");
-      expect(host.textContent).not.toContain("640,000");
-      expect(
-        host.querySelector(`a[href*="#cimac-payment-${originalId}"]`)?.getAttribute("href"),
-      ).toContain(`/cimac/customers/${customerId}?`);
+      expect(host.textContent).toContain(originalId);
+      expect(host.querySelector('a[href*="cimac"]')).toBeNull();
     },
   );
 });

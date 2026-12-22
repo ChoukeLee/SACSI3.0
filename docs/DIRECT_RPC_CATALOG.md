@@ -1,4 +1,4 @@
-# SACSI 与 CIMAC 数据库直办索引
+# SACSI 数据库直办索引
 
 使用员工本人会话的配置步骤见 [数据库直办](DATABASE_DIRECT.md)。旧客户端能力发现入口 `get_my_operator_capabilities()` 已撤销认证角色的执行权限。普通业务动作权限按下文核对。
 
@@ -50,27 +50,9 @@
 
 跨订单 XOF 批次若符合原事务条件，使用 `preview_operator_collection(p_request)` → `create_operator_collection(p_request,p_snapshot,p_expires_at,p_deployment,p_replaces_id)` → `confirm_operator_collection(p_id)`。逐项检查对应收款 L2，长租一行多项分配还需 `record_combined_lease_payment` L3。保留凭证行号、来源和真实分配依据。若来源、版本或协议条件不适用，不能模拟旧客户端提交。
 
-## CIMAC 客户总账和公寓
-
-所有写入都需要 CIMAC 项目授权。同一公司可以有两个项目下的合同，收款前按项目、客户、合同、资产和应收核对。商铺预留、公寓未付款预订、已付预订、合同、交付与入住分别判断。
-
-| 业务 | 入口和参数 | 授权与边界 |
-| --- | --- | --- |
-| 客户账务 | `cimac_customer_account_rpc(p_customer_id,p_search,p_page)` | admin、finance、boss。按客户核对各项应收与历史款项 |
-| 客户收款 | `cimac_collect_customer_rpc(p_input,p_request_id)` → `cimac_billing_request_rpc(p_request_id)` | admin、finance，限 XOF。输入以 `customerId` 代替上文的 `contractId`，逐项提供分配及余额和版本。不能将外币收据改标为 XOF |
-| 客户退款或冲正 | `cimac_collection_position_rpc(p_original_payment_id)` → `cimac_refund_collection_rpc(p_input,p_request_id)` 或 `cimac_reverse_collection_rpc(p_input,p_request_id)` | admin、finance。先查原收款及仍可调整的分配。实际退款需退付日期和方式，冲正只更正账务。原记录保留 |
-| 计费和抄表 | `cimac_save_fee_terms_rpc(p_input,p_request_id)`、`cimac_save_meter_reading_rpc(p_input,p_request_id)` | admin、finance。未确认费率和表数保持待核，保存条款或读数不能视为实收 |
-| 专项资料整理 | `cimac_customer_profiles_sync_rpc(p_request_id,p_input)`、`cimac_asset_areas_sync_rpc(p_request_id,p_input)`、`cimac_reserved_contracts_rpc(p_request_id,p_input)` | admin。仅适合符合各自迁移定义的资料范围、版本及核验条件，不能当作任意变更入口 |
-| 17 栋未付款预订 | `can_execute_cimac_apartment_reservations()` → `cimac_apartment_reservations_execute_rpc(p_request)` → `cimac_apartment_reservations_status_rpc(p_request_id)` | admin，且楼栋范围匹配。只允许 `reserve`、`cancel`、`correct_name`。不写收款和入住 |
-| 17 栋已付预订 | `cimac_apartment_paid_receipts_read_rpc(p_building_id)`、`cimac_apartment_paid_receipt_execute_rpc(p_request)` → `cimac_apartment_paid_receipt_status_rpc(p_request_id)` | admin、finance 可写，boss、rental_sales 也可读。限 XOF，需合同期、已付期、付款日期和方式、凭证来源、总额及分房明细。已付调房的 `private.cimac_apartment_paid_move` 不向普通员工开放 |
-
-客户调整的 `p_input` 核心字段为 `originalPaymentId,customerId,currency,amount,reason,expectedPositionToken,allocations`。每项带 `receivableId,amount,expectedRemaining,expectedPaid,expectedUpdatedAt`。退款另带 `paymentDate,paymentMethod`。不能通过删除原收款或改原凭证实现。
-
-未付款预订的 `p_request` 包含 `requestId,originalInstruction,operations`。每项传 `type,unitId,expectedUnitUpdatedAt,expectedReservationId,expectedReservationUpdatedAt,reserverName,reason`。新预订两个原预订字段传 JSON null，取消和改名需传当前预订 ID 及其更新时间。每批 1 至 64 个房间，同一房间不得重复。
-
 ## 历史兼容和不适用范围
 
 - **历史个人待办**。通过网页保留本人记录和允许的确认操作。数据库分页入口为 `operator_task_inbox_page_rpc(p_filters,p_page)`。按原请求号查 `find_operator_payment_confirmation(p_request_id)`、`find_operator_collection(p_request_id)`、`find_daily_workflow(p_request_id)` 或预订的 `status`。详情分别用 `get_operator_payment_confirmation(p_id)`、`get_operator_collection(p_id)`、`get_daily_workflow(p_id)` 和预订的 `get`。旧单过期或已完成不自动重建。
-- **旧协议专用流程**。外币收款、开业前维护和财务补录分别保留 `find_operator_native_collection(p_request_id)`、`find_cimac_maintenance(p_request_id)`、`find_cimac_finance(p_request_id)`。对应的 `execute_operator_native_collection`、`execute_cimac_maintenance`、`execute_cimac_finance` 还校验旧请求版本 0.7.0、0.8.0、0.9.0，最后一项限定 Excel 截图来源。不得伪造客户端版本、来源或签名。新业务优先使用上表独立事务，未覆盖的专项导入需单独审核。
+- **旧协议外币收款**。历史请求可按原号使用 `find_operator_native_collection(p_request_id)` 核对。不得伪造客户端版本、来源或签名。新业务优先使用上表独立事务。
 - **离线草稿**。原设备上的加密待办没有数据库等价物。离线暂存不能证明已提交，不能从网页空列表推断不存在。保留原文件和原请求号，先按号查证，再由本人核实未提交的材料。不得批量重放、自动补录或随卸载删除凭证。
 - **保留历史关系**。`operator_` 前缀也用于数据库权限、交易、请求号认领、原始快照和审计记录。退出旧软件不需要重写历史渠道、改动账务、删除外键或开放 `private` 表。网页签名、旧本机登录和数据库员工授权属于不同层，旧服务退役后仍须满足数据库授权。

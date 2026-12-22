@@ -33,30 +33,6 @@
   color: hsl(var(--muted-foreground));
   font-size: 13px;
 }
-.context {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 24px;
-}
-.context a {
-  padding: 7px 12px;
-  border: 1px solid hsl(var(--border));
-  background: hsl(var(--card));
-  border-radius: 6px;
-  font-size: 13px;
-}
-.context a[aria-current="page"] {
-  background: var(--soft);
-  color: var(--blue);
-  border-color: var(--blue);
-}
-.context span {
-  margin-left: auto;
-  font-size: 12px;
-  color: hsl(var(--muted-foreground));
-}
 .surface {
   background: hsl(var(--card));
   border: 1px solid hsl(var(--border));
@@ -307,10 +283,6 @@
   }
   .header h1 {
     font-size: 23px;
-  }
-  .context span {
-    width: 100%;
-    margin-left: 0;
   }
   .metrics {
     grid-template-columns: 1fr;

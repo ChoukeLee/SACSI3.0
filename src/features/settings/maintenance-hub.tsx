@@ -42,7 +42,7 @@ const roleScopes: Record<Locale, Record<UserRole, string>> = {
   zh: {
     admin: "全部功能与系统维护",
     boss: "首页、房源、日租、长租、出售、客户、财务及审计日志（只读）",
-    finance: "SACSI公寓与科建建材城财务可登记；其他授权业务只读",
+    finance: "可登记 SACSI 财务，其他授权业务只读",
     front_desk: "日租操作；长租只读",
     rental_sales: "客户、日租、长租及出售业务操作",
   },
@@ -117,8 +117,8 @@ export function MaintenanceHub({ locale, accounts, buildings }: MaintenanceHubPr
                         ? ` · ${account.projectNames}`
                         : account.projectScope === "sacsi_only"
                           ? zh
-                            ? "；仅限SACSI公寓，不含建材城"
-                            : " ; résidences SACSI uniquement, hors CIMAC"
+                            ? "，仅限 SACSI 公寓"
+                            : ", résidences SACSI uniquement"
                           : ""}
                     </td>
                   </tr>

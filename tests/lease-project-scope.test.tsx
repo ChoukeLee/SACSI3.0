@@ -25,17 +25,17 @@ import type { UnitRow, CustomerRow, LeaseContractRow } from "@/types/database";
 const buildings: LeaseBuilding[] = [
   {
     id: "c1",
-    code: "CIMAC-B01",
+    code: "OTHER-B01",
     display_name: "第一栋",
     project_id: "c",
-    project: { id: "c", code: "CIMAC", display_name: "建材城" },
+    project: { id: "c", code: "OTHER", display_name: "其他项目" },
   },
   {
     id: "c2",
-    code: "CIMAC-B02",
+    code: "OTHER-B02",
     display_name: "第二栋",
     project_id: "c",
-    project: { id: "c", code: "CIMAC", display_name: "建材城" },
+    project: { id: "c", code: "OTHER", display_name: "其他项目" },
   },
   {
     id: "a11",
@@ -90,7 +90,11 @@ afterEach(async () => {
   host.remove();
   vi.unstubAllGlobals();
 });
-async function render(initialProject?: string, browseViewerId?: string) {
+async function render(
+  initialProject?: string,
+  browseViewerId?: string,
+  visibleBuildings = buildings,
+) {
   const cookieName = leaseScopeCookieName(browseViewerId);
   await act(async () =>
     root.render(
@@ -98,7 +102,7 @@ async function render(initialProject?: string, browseViewerId?: string) {
         initialProject={initialProject}
         browseViewerId={browseViewerId}
         scopePreference={cookieName ? { cookieName, serverResolved: false } : undefined}
-        buildings={buildings}
+        buildings={visibleBuildings}
         units={units}
         customers={customers}
         contracts={contracts}
@@ -126,7 +130,7 @@ it("scopes buildings, rental cards and rental counts together; remembers each pr
   expect(host.querySelector('nav[aria-label="楼栋切换"]')?.textContent).not.toContain("第一栋");
   expect(host.textContent).toContain("客户a11");
   expect(host.textContent).not.toContain("客户c1");
-  await clickNav("项目切换", "科建建材城");
+  await clickNav("项目切换", "其他项目");
   expect(host.querySelector('nav[aria-label="楼栋切换"]')?.textContent).not.toContain("11#公寓");
   expect(host.textContent).toContain("客户c1");
   expect(host.textContent).toContain("客户c2");
@@ -142,7 +146,7 @@ it("scopes buildings, rental cards and rental counts together; remembers each pr
   expect(host.querySelectorAll("[data-room-id]")).toHaveLength(1);
   expect(metric("全部租赁")).toBe("全部租赁1");
   await clickNav("项目切换", "公寓项目");
-  await clickNav("项目切换", "科建建材城");
+  await clickNav("项目切换", "其他项目");
   expect(host.textContent).not.toContain("客户c1");
   expect(host.textContent).toContain("客户c2");
   expect(JSON.parse(localStorage.getItem("lease-project-scope")!).buildings.c).toBe("c2");
@@ -150,7 +154,7 @@ it("scopes buildings, rental cards and rental counts together; remembers each pr
 
 it("limits new-contract options to selected project and building, with building labels", async () => {
   await render();
-  await clickNav("项目切换", "科建建材城");
+  await clickNav("项目切换", "其他项目");
   await clickNav("楼栋切换", "第二栋");
   const button = [...host.querySelectorAll("button")].find((b) =>
     b.textContent?.includes("登记租赁"),
@@ -178,7 +182,7 @@ it("recovers stale saved scopes and uses database project membership instead of 
 
 it("supports the mobile building selector", async () => {
   await render();
-  await clickNav("项目切换", "科建建材城");
+  await clickNav("项目切换", "其他项目");
   const select = host.querySelector('select[aria-label="选择楼栋"]') as HTMLSelectElement;
   await act(async () => {
     select.value = "c1";
@@ -265,10 +269,28 @@ it("opens an explicit project link across all its buildings instead of restoring
     "lease-project-scope",
     JSON.stringify({ projectId: "a", buildings: { a: "a11", c: "c2" } }),
   );
-  await render("CIMAC");
+  await render("OTHER");
   expect(host.textContent).toContain("客户c1");
   expect(host.textContent).toContain("客户c2");
   expect(host.textContent).not.toContain("客户a11");
   expect(host.querySelectorAll("[data-room-id]")).toHaveLength(2);
   expect(metric("全部租赁")).toBe("全部租赁2");
+});
+
+it("excludes retired buildings even when a stale project selection is saved", async () => {
+  localStorage.setItem(
+    "lease-project-scope",
+    JSON.stringify({ projectId: "c", buildings: { c: "c1" } }),
+  );
+  await render(
+    undefined,
+    undefined,
+    buildings.map((b) =>
+      b.project_id === "c" ? { ...b, project: { ...b.project!, code: "CIMAC" } } : b,
+    ),
+  );
+  expect(host.textContent).not.toContain("其他项目");
+  expect(host.textContent).not.toContain("客户c1");
+  expect(host.textContent).not.toContain("客户c2");
+  expect(host.textContent).toContain("客户a11");
 });

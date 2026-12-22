@@ -13,9 +13,6 @@ vi.mock("@/features/finance/finance-workbench", () => ({ FinanceWorkbench: () =>
 vi.mock("@/features/finance/finance-actual-cash-server", () => ({
   getFinanceActualCash: cash.read,
 }));
-vi.mock("@/features/finance/cimac-customer-workbench", () => ({
-  CimacCustomerWorkbench: () => null,
-}));
 import { FinanceWorkspace } from "@/features/finance/finance-workspace";
 const project = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   building = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
@@ -34,6 +31,7 @@ beforeEach(() => {
   mock.metadataError = false;
   mock.from.mockImplementation((table: string) => ({
     select: () => ({
+      eq: vi.fn().mockReturnThis(),
       order: () => ({
         range: async () => ({
           data: mock.metadataError
@@ -179,6 +177,7 @@ describe("finance server read path", () => {
   it("rejects a building that belongs to another project without showing a zero all-project summary", async () => {
     mock.from.mockImplementation((table: string) => ({
       select: () => ({
+        eq: vi.fn().mockReturnThis(),
         order: () => ({
           range: async () => ({
             data:

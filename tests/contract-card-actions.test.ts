@@ -8,14 +8,15 @@ const read = (path: string) => readFileSync(resolve(root, path), "utf8");
 describe("contract card shortcuts", () => {
   it("keeps long-lease detail, finance and print actions distinct", () => {
     const source = read("src/features/leases/lease-list.tsx");
-    const matrix = read("src/features/leases/lease-floor-matrix.tsx");
-    expect(source).toContain("<LeaseFloorMatrix");
-    expect(matrix).toContain("onClick={() => openDetail(contract.id)}");
-    expect(matrix).toContain('openDetail(contract.id, "finance")');
-    expect(matrix).toMatch(/icon=\{FileText\}[\s\S]{0,240}printById\(contract.id\)/);
+    const inspector = read("src/features/leases/lease-rental-inspector.tsx");
+    expect(source).toContain("<LeaseRoomOverview");
+    expect(source).toContain("onSelectRecord={(row) => openDetail(row.id)}");
+    expect(inspector).toContain('onClick={() => setTab("payments")}');
+    expect(inspector).toContain("onClick={onPrint}");
+    expect(source).toContain("void printById(previewId)");
     const printHandler = source.slice(
       source.indexOf("const printById ="),
-      source.indexOf("const statBlocks:"),
+      source.indexOf("const formProps ="),
     );
     expect(printHandler).toContain('workspace.ensure("detail", id)');
     expect(printHandler).toContain("printLeaseContract(");

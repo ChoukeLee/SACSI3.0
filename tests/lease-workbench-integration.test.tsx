@@ -60,10 +60,10 @@ function dataFor(query = parseWorkspaceQuery({ projectId: workspaceProject }), t
     {
       ...firstBuilding,
       id: otherBuilding,
-      code: "CIMAC",
-      display_name: "Synthetic CIMAC",
+      code: "OTHER",
+      display_name: "Synthetic OTHER",
       project_id: otherProject,
-      project: { id: otherProject, code: "CIMAC", display_name: "Synthetic CIMAC" },
+      project: { id: otherProject, code: "OTHER", display_name: "Synthetic OTHER" },
     },
   ];
   data.units[0].building_id =
@@ -100,12 +100,6 @@ function dataFor(query = parseWorkspaceQuery({ projectId: workspaceProject }), t
   data.attentionDue = Object.fromEntries(
     data.contracts.map((contract) => [contract.id, "2026-10-01"]),
   );
-  return data;
-}
-
-function parkData(total = 2, page = 1) {
-  const data = dataFor(parseWorkspaceQuery({ projectId: otherProject, page }), total);
-  data.buildings = data.buildings.filter((building) => building.project_id === otherProject);
   return data;
 }
 
@@ -159,10 +153,7 @@ async function render(
   data = dataFor(),
   linked: {
     initialContract?: string;
-    initialCustomer?: string;
-    initialCustomerName?: string;
     returnTo?: string;
-    workArea?: "sacsi" | "cimac";
   } = {},
   permissions: Partial<{
     canCreate: boolean;
@@ -312,120 +303,6 @@ it("reads only the selected room's contract into a dossier drawer", async () => 
   expect(host.querySelector("table")).toBeNull();
 });
 
-it("keeps park previews, focused actions, collection links and refresh reads in the park without project switching", async () => {
-  const data = dataFor(parseWorkspaceQuery({ projectId: otherProject }));
-  data.buildings = data.buildings.filter((building) => building.project_id === otherProject);
-  await render(data, { workArea: "cimac" }, { canRecordFinance: true });
-  await settle();
-  expect(host.querySelector('[aria-label="项目切换"]')).toBeNull();
-  expect(host.textContent).toContain("合同与履约");
-  expect(recordRequests()).toHaveLength(0);
-  await click(previewButtons()[0]);
-  await settle();
-  expect(recordRequests()).toHaveLength(1);
-  const url = new URL(String(recordRequests()[0][0]), "https://local.invalid");
-  expect(url.searchParams.get("workspace")).toBe("cimac");
-  expect(url.searchParams.get("projectId")).toBe(otherProject);
-  await showFinance();
-  const collect = Array.from(host.querySelectorAll("a")).find((link) =>
-    link.getAttribute("href")?.includes("/collect"),
-  );
-  expect(collect?.getAttribute("href")).toMatch(/^\/cimac\/contracts\//);
-});
-
-it("prefills the selected visible shared customer only when the user explicitly opens a new park contract", async () => {
-  const data = dataFor(parseWorkspaceQuery({ projectId: otherProject }));
-  data.buildings = data.buildings.filter((building) => building.project_id === otherProject);
-  vi.mocked(fetch).mockImplementation(async (input) => {
-    const { query, mode } = requestInfo(input);
-    const context = dataFor(query);
-    context.mode = mode;
-    return Response.json(context);
-  });
-  await render(
-    data,
-    {
-      workArea: "cimac",
-      initialCustomer: workspaceCustomer,
-      initialCustomerName: "Shared pre-contract customer",
-    },
-    { canCreate: true },
-  );
-  await settle();
-  expect(recordRequests()).toHaveLength(0);
-  expect(host.textContent).toContain("Shared pre-contract customer");
-  expect(host.textContent).toContain("点击“新建合同”继续");
-  expect(operationDialog()).toBeNull();
-  const create = Array.from(host.querySelectorAll("button")).find((button) =>
-    button.textContent?.includes("新建合同"),
-  );
-  await click(create);
-  await settle();
-  const customerOption = document.querySelector<HTMLOptionElement>(
-    `[role="dialog"] option[value="${workspaceCustomer}"]`,
-  );
-  expect(customerOption?.selected).toBe(true);
-  expect(
-    new URL(String(vi.mocked(fetch).mock.calls[0][0]), "https://local.invalid").searchParams.get(
-      "workspace",
-    ),
-  ).toBe("cimac");
-  expect(createLeaseContract).not.toHaveBeenCalled();
-  expect(recordLeaseFinancialEntry).not.toHaveBeenCalled();
-});
-
-it("does not open a new park contract with a silently substituted customer when fresh context no longer contains the selected identity", async () => {
-  const data = dataFor(parseWorkspaceQuery({ projectId: otherProject }));
-  data.buildings = data.buildings.filter((building) => building.project_id === otherProject);
-  vi.mocked(fetch).mockImplementation(async (input) => {
-    const { query, mode } = requestInfo(input);
-    const context = dataFor(query, 0);
-    context.mode = mode;
-    context.customers = [];
-    return Response.json(context);
-  });
-  await render(
-    data,
-    { workArea: "cimac", initialCustomer: workspaceCustomer },
-    { canCreate: true },
-  );
-  await click(
-    Array.from(host.querySelectorAll("button")).find((button) =>
-      button.textContent?.includes("新建合同"),
-    ),
-  );
-  await settle();
-  expect(operationDialog()).toBeNull();
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain("所选客户暂不可核验");
-  expect(createLeaseContract).not.toHaveBeenCalled();
-  expect(recordLeaseFinancialEntry).not.toHaveBeenCalled();
-});
-it("shows finance a shared-customer handoff without a new-contract button, form, or automatic write", async () => {
-  const data = dataFor(parseWorkspaceQuery({ projectId: otherProject }));
-  data.buildings = data.buildings.filter((building) => building.project_id === otherProject);
-  await render(
-    data,
-    {
-      workArea: "cimac",
-      initialCustomer: workspaceCustomer,
-      initialCustomerName: "Shared customer handoff",
-    },
-    { canCreate: false, canRecordFinance: true },
-  );
-  await settle();
-  expect(host.textContent).toContain("Shared customer handoff");
-  expect(host.textContent).toContain("当前账号没有建约权限，请交由租售账号或管理员继续");
-  expect(
-    Array.from(host.querySelectorAll("button")).some((button) =>
-      button.textContent?.includes("新建合同"),
-    ),
-  ).toBe(false);
-  expect(operationDialog()).toBeNull();
-  expect(recordRequests()).toHaveLength(0);
-  expect(createLeaseContract).not.toHaveBeenCalled();
-  expect(recordLeaseFinancialEntry).not.toHaveBeenCalled();
-});
-
 it("opens an exact linked contract outside the visible list without loading every contract", async () => {
   const linkedId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   await render(dataFor(), {
@@ -459,7 +336,7 @@ it("drops a linked contract immediately when changing project and rejects an ext
   expect(preview()?.textContent).toContain("12.3456 万西法");
   expect(host.querySelector('a[href^="https://external.invalid"]')).toBeNull();
   const nav = host.querySelector('nav[aria-label="项目切换"]');
-  await click(namedButton("科建建材城", nav!));
+  await click(namedButton("Synthetic OTHER", nav!));
   expect(preview()?.textContent ?? "").not.toMatch(/123,456|12\.3456\s*万西法/);
   await settle();
   expect(preview()?.textContent ?? "").not.toMatch(/123,456|12\.3456\s*万西法/);
@@ -556,7 +433,7 @@ it("discards an in-flight operation read after changing the project", async () =
   await openFinancialAction();
   const pendingInput = recordRequests().at(-1)![0];
   const nav = host.querySelector('nav[aria-label="项目切换"]')!;
-  await click(namedButton("科建建材城", nav));
+  await click(namedButton("Synthetic OTHER", nav));
   await settle();
   await act(async () => complete(Response.json(detailFor(pendingInput))));
   await settle();
@@ -750,18 +627,14 @@ it("ignores an aborted old contract response even when the transport still retur
 });
 
 it.each([
-  ["project", "项目切换", "科建建材城"],
+  ["project", "项目切换", "Synthetic OTHER"],
   ["building", "楼栋切换", "Synthetic 4"],
-  ["status", "合同状态筛选", "全部"],
 ] as const)("hides the old preview immediately on %s changes", async (_kind, nav, label) => {
-  await render(
-    _kind === "status" ? parkData() : dataFor(),
-    _kind === "status" ? { workArea: "cimac" } : {},
-  );
+  await render(dataFor());
   await click(previewButtons()[0]);
   await settle();
   await showFinance();
-  expect(preview()?.textContent).toContain(_kind === "status" ? "123,456" : "12.3456 万西法");
+  expect(preview()?.textContent).toContain("12.3456 万西法");
   if (_kind === "building") {
     const select = host.querySelector<HTMLSelectElement>('select[aria-label="选择楼栋"]')!;
     await act(async () => {
@@ -775,73 +648,6 @@ it.each([
   expect(preview()?.textContent ?? "").not.toMatch(/123,456|12\.3456\s*万西法/);
   await settle();
   expect(preview()?.textContent ?? "").not.toMatch(/123,456|12\.3456\s*万西法/);
-});
-
-it("hides a selected CIMAC table preview before the debounced empty search response returns", async () => {
-  await render(parkData(), { workArea: "cimac" });
-  await click(previewButtons()[0]);
-  await settle();
-  await showFinance();
-  vi.mocked(fetch).mockImplementation(async (input) => {
-    const { query } = requestInfo(input);
-    return Response.json(dataFor(query, 0));
-  });
-  const input = host.querySelector('input[placeholder*="搜索"]') as HTMLInputElement;
-  expect(input).toBeTruthy();
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
-      input,
-      "Synthetic missing customer",
-    );
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  expect(preview()?.textContent ?? "").not.toMatch(/123,456|12\.3456\s*万西法/);
-  await settle(260);
-  expect(previewButtons()).toHaveLength(0);
-  expect(host.querySelector("tbody")?.textContent).toContain("没有匹配的合同");
-  expect(preview()?.textContent ?? "").not.toMatch(/123,456|12\.3456\s*万西法/);
-  expect(operationDialog()).toBeNull();
-});
-
-it("clears the old CIMAC table preview before changing the server-side contract page", async () => {
-  await render(parkData(26), { workArea: "cimac" });
-  vi.mocked(fetch).mockImplementation(async (input) => {
-    const { mode, query } = requestInfo(input);
-    return Response.json(mode === "detail" ? detailFor(input) : dataFor(query, 26));
-  });
-  await click(previewButtons()[0]);
-  await settle();
-  await showFinance();
-  await click(namedButton("下一页"));
-  expect(preview()?.textContent ?? "").not.toMatch(/123,456|12\.3456\s*万西法/);
-  await settle();
-  expect(host.querySelectorAll("tbody tr")).toHaveLength(1);
-  expect(host.textContent).toContain("26–26 / 26");
-  expect(preview()?.textContent ?? "").not.toMatch(/123,456|12\.3456\s*万西法/);
-});
-
-it("clears a local CIMAC table selection when its contract is no longer on the visible page", async () => {
-  const initial = parkData(26);
-  const last = parkData(26, 2);
-  await act(async () =>
-    root.render(
-      <LeaseList
-        {...initial}
-        workArea="cimac"
-        contracts={[...initial.contracts, ...last.contracts] as LeaseContractRow[]}
-        units={[...initial.units, ...last.units]}
-        locale="zh"
-        canCreate={false}
-        canRecordFinance={false}
-      />,
-    ),
-  );
-  await click(previewButtons()[0]);
-  expect(preview()?.textContent).toContain("SYNTHETIC-0");
-  await click(namedButton("下一页"));
-  expect(preview()?.textContent ?? "").not.toContain("SYNTHETIC-0");
-  expect(host.querySelectorAll("tbody tr")).toHaveLength(1);
-  expect(recordRequests()).toHaveLength(0);
 });
 
 it("keeps the room catalogue and a lightweight history entry without a separate contract table", async () => {

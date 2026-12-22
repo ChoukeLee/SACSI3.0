@@ -44,10 +44,14 @@ export function UnitList({
   businessFlagsMap,
   positionsMap = {},
   unitPartySummaries = {},
-  buildings,
+  buildings: allBuildings,
   locale,
   canEdit,
 }: UnitListProps) {
+  const buildings = useMemo(
+    () => allBuildings.filter((building) => building.project_code === "SACSI"),
+    [allBuildings],
+  );
   const router = useRouter();
   const searchParams = useSearchParams();
   const t = dictionaries[locale].units;
@@ -187,7 +191,6 @@ export function UnitList({
   }, [filtered, activeBuilding?.code, descending]);
   const history = useHistoryPage(sortedUnits);
   const detailUnit = buildingUnits.find((unit) => unit.id === detailUnitId);
-  const isCimac = activeBuilding?.project_code === "CIMAC";
   const unverified = buildingUnits.filter(
     (unit) =>
       unit.occupancy_verified === false ||
@@ -311,7 +314,7 @@ export function UnitList({
                   <th>{zh ? "运行条件 / 保洁" : "État / Nettoyage"}</th>
                   <th>{zh ? "业务日期" : "Dates"}</th>
                   <th>{zh ? "数据库业务配置 / 默认价" : "Activités / tarifs configurés"}</th>
-                  <th>{isCimac ? (zh ? "地段 / 位置" : "Emplacement") : zh ? "备注" : "Notes"}</th>
+                  <th>{zh ? "备注" : "Notes"}</th>
                   <th className="w-10">
                     <span className="sr-only">{zh ? "操作" : "Actions"}</span>
                   </th>

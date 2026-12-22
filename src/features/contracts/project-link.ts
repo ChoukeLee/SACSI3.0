@@ -1,3 +1,20 @@
+import { isRetiredProject } from "@/lib/workbench-links";
+
+/** Reject obsolete bookmarks before resolving building defaults or saved preferences. */
+export function isUnsupportedContractScope({
+  project,
+  workspace,
+}: {
+  project?: string | string[];
+  workspace?: string | string[];
+}) {
+  return (
+    Array.isArray(project) ||
+    (typeof project === "string" && isRetiredProject(project)) ||
+    (workspace !== undefined && workspace !== "sacsi")
+  );
+}
+
 /** Resolve navigation only within the already RLS-filtered project perimeter. */
 export function resolveContractProjectLink(
   buildings: { project_id?: string | null; project?: { code: string } | null }[],

@@ -3,7 +3,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { CustomerDirectoryError, type CustomerDirectoryQuery } from "./customer-directory-model";
 import { readCustomerDirectory } from "./customer-directory-service";
 
-/** SACSI's directory is not the company-wide directory or the CIMAC directory. */
 export async function readSacsiCustomerDirectory(
   client: SupabaseClient,
   query: CustomerDirectoryQuery,

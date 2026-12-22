@@ -7,7 +7,6 @@ import {
   type FinanceWorkbenchInspectorProps,
 } from "@/features/finance/finance-workbench-inspector";
 import type { FinanceRecordContext } from "@/features/finance/finance-record-context";
-import { CIMAC_PROJECT_ID } from "@/features/finance/cimac-export-model";
 
 vi.mock("@/features/finance/payment-context-panel", () => ({
   PaymentContextPanel: (props: { paymentId: string; canWrite: boolean }) => (
@@ -146,38 +145,6 @@ async function click(label: string) {
 }
 
 describe("FinanceWorkbenchInspector selected-record facts", () => {
-  it.each(["zh", "fr"] as const)(
-    "opens a paid apartment reservation in B17 rather than a contract workspace in %s",
-    async (locale) => {
-      fetchMock.mockImplementation(async (url: string) =>
-        response(
-          url.includes("/payment-context/")
-            ? payment
-            : {
-                ...context,
-                building: { ...context.building, projectId: CIMAC_PROJECT_ID },
-                source: {
-                  type: "cimac_apartment_rent",
-                  id: sourceId,
-                  label: "B17 · 公寓已付款预订",
-                  href: "/cimac/apartments",
-                  linkKind: "workspace",
-                },
-              },
-        ),
-      );
-      await render({ workArea: "cimac", locale });
-      expect(host.querySelector("a")?.getAttribute("href")).toBe(
-        `${locale === "fr" ? "/fr" : ""}/cimac/apartments`,
-      );
-      expect(host.textContent).toContain(
-        locale === "zh"
-          ? "进入 B17 公寓工作台查看付款预订。"
-          : "Ouvre l’espace des appartements B17 pour consulter la réservation payée.",
-      );
-      expect(host.textContent).not.toContain("不会直接打开指定合同");
-    },
-  );
   it("keeps an owner settlement distinct from tenant deposits and operating costs", async () => {
     fetchMock.mockImplementation(async () =>
       response({
@@ -197,100 +164,6 @@ describe("FinanceWorkbenchInspector selected-record facts", () => {
     expect(host.textContent).not.toContain("当前可退押金余额");
     expect(host.querySelector("[data-payment]")).toBeNull();
   });
-  it("retains a CIMAC historical sale source as a sale, never reinterprets it as a lease", async () => {
-    fetchMock.mockImplementation(async (url: string) =>
-      response(
-        url.includes("/payment-context/")
-          ? payment
-          : {
-              ...context,
-              source: {
-                ...context.source,
-                type: "sale_contract",
-                href: `/sales?project=${projectId}`,
-              },
-            },
-      ),
-    );
-    await render({ workArea: "cimac", locale: "fr" });
-    expect(host.querySelector("a")?.getAttribute("href")).toBe(
-      `/fr/cimac/contracts/history/sales/${sourceId}`,
-    );
-  });
-  it.each(["zh", "fr"] as const)(
-    "opens the verified CIMAC lease by immutable contract ID in %s without bouncing to the old page",
-    async (locale) => {
-      await render({ workArea: "cimac", locale });
-      expect(host.querySelector("a")?.getAttribute("href")).toBe(
-        `${locale === "fr" ? "/fr" : ""}/cimac/contracts?project=${projectId}&contract=${sourceId}`,
-      );
-    },
-  );
-  it.each(["zh", "fr"] as const)(
-    "keeps protected customer collection facts read-only in %s without a single-unit operation link",
-    async (locale) => {
-      fetchMock.mockImplementation(async (url: string) =>
-        response(
-          url.includes("/payment-context/")
-            ? { ...payment, unitId: null, buildingId: null }
-            : {
-                ...context,
-                source: {
-                  type: "cimac_customer_collection",
-                  id: customerId,
-                  label: "TEST-CONTRACT-001",
-                  href: null,
-                  linkKind: null,
-                },
-              },
-        ),
-      );
-      await render({ canWrite: true, locale });
-      expect(host.querySelector("button[data-payment]")?.getAttribute("data-writable")).toBe(
-        "false",
-      );
-      expect(host.textContent).toContain(
-        locale === "zh"
-          ? "请从客户总账的原收款区分办理实际退款与错误冲正"
-          : "Ouvrez le reçu d’origine dans le compte client",
-      );
-      expect(host.querySelector("a")?.getAttribute("href")).toBe(
-        `${locale === "fr" ? "/fr" : ""}/cimac/customers/${customerId}?tab=account&accountTab=receipts`,
-      );
-    },
-  );
-  it.each(["cimac_customer_refund", "cimac_customer_reversal"])(
-    "keeps %s protected from legacy mutation and links the verified customer instead of the source payment ID",
-    async (sourceType) => {
-      fetchMock.mockImplementation(async (url: string) =>
-        response(
-          url.includes("/payment-context/")
-            ? { ...payment, unitId: null, buildingId: null }
-            : {
-                ...context,
-                source: {
-                  type: sourceType,
-                  id: sourceId,
-                  label: "Original customer receipt correction",
-                  href: null,
-                  linkKind: null,
-                },
-              },
-        ),
-      );
-      await render({ canWrite: true });
-      expect(host.querySelector("button[data-payment]")?.getAttribute("data-writable")).toBe(
-        "false",
-      );
-      expect(host.querySelector("a")?.getAttribute("href")).toContain(
-        `/cimac/customers/${customerId}`,
-      );
-      expect(host.querySelector("a")?.getAttribute("href")).not.toContain(
-        `/cimac/customers/${sourceId}`,
-      );
-      expect(host.textContent).not.toContain("客户级更正流程尚未开放");
-    },
-  );
   it("does not fetch or invent amounts before a row is selected", async () => {
     await render({ row: null });
     expect(fetchMock).not.toHaveBeenCalled();

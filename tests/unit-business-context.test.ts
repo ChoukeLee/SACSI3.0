@@ -74,7 +74,7 @@ beforeEach(() => {
   calls = [];
   tables = {
     units: [{ id: unit, building_id: building }],
-    buildings: [{ id: building, project_id: project }],
+    buildings: [{ id: building, project_id: project, project: { code: "SACSI" } }],
     lease_contracts: [
       {
         id: uuid(10),
@@ -256,6 +256,11 @@ describe("exact-asset paginated business relations", () => {
       decodeUnitBusinessContext(await readUnitBusinessContext(client(), unit, 3), unit, 3)
         .relations,
     ).toHaveLength(8);
+  });
+  it("rejects a foreign project before reading its contracts even without scope parameters", async () => {
+    tables.buildings[0].project = { code: "CIMAC" };
+    await expect(readUnitBusinessContext(client(), unit, 1)).rejects.toMatchObject({ status: 404 });
+    expect(calls.map((c) => c.table)).toEqual(["units", "buildings"]);
   });
   it.each([
     { unit: uuid(999), scope: undefined },

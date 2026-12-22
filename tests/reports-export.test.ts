@@ -10,6 +10,7 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({ rpc: mocks.rpc, from: mocks.from })),
 }));
 
+import { GET as financeExport } from "@/app/api/finance/export/route";
 import { GET } from "@/app/api/reports/export/route";
 import { reportCsv } from "@/features/reports/report-read";
 import { financeCsv, type FinanceReadResult } from "@/features/finance/finance-read";
@@ -49,7 +50,10 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-10-19T12:00:00Z"));
   mocks.user.mockResolvedValue({ id: entryId, role: "admin" });
-  mocks.project.mockResolvedValue({ data: { id: projectId }, error: null });
+  mocks.project.mockResolvedValue({
+    data: { id: projectId, code: "SACSI", is_active: true },
+    error: null,
+  });
   const builder = {
     select: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
@@ -62,6 +66,41 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("financial checking complete export", () => {
+  it("limits unscoped finance exports to SACSI", async () => {
+    expect(
+      (await financeExport(new Request("https://sacsi.example/api/finance/export"))).status,
+    ).toBe(200);
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("finance_read_rpc", {
+      p_kind: "ledger",
+      p_filters: { projectId },
+      p_page: 1,
+      p_export: true,
+    });
+  });
+  it("never exports foreign projects or buildings, including for administrators", async () => {
+    for (const handle of [financeExport, GET]) {
+      expect(
+        (await handle(new Request(`https://sacsi.example/api/export?projectId=${entryId}`))).status,
+      ).toBe(403);
+      for (const legacy of [
+        "project=CIMAC",
+        "view=customers",
+        "returnTo=/cimac/finance",
+        "projectId=",
+      ])
+        expect(
+          (await handle(new Request(`https://sacsi.example/api/export?${legacy}`))).status,
+        ).toBe(400);
+    }
+    expect(
+      (
+        await financeExport(
+          new Request(`https://sacsi.example/api/finance/export?buildingId=${entryId}`),
+        )
+      ).status,
+    ).toBe(403);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
   it("denies anonymous and operational roles before any financial query", async () => {
     for (const user of [null, { role: "front_desk" }, { role: "rental_sales" }]) {
       mocks.user.mockResolvedValue(user);

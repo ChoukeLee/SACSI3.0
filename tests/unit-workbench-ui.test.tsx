@@ -53,7 +53,6 @@ vi.mock("@/features/units/actions", () => ({ getUnitAuditLogs: mocks.audit }));
 const uuid = (n: number) => `aaaaaaaa-aaaa-4aaa-8aaa-${n.toString().padStart(12, "0")}`;
 const project = uuid(1),
   building = uuid(2),
-  otherProject = uuid(3),
   otherBuilding = uuid(4);
 const row = (n: number, overrides: Partial<UnitWorkbenchRecord> = {}): UnitWorkbenchRecord => ({
   unit: {
@@ -98,11 +97,11 @@ function data(): UnitWorkbenchData {
     },
     {
       id: otherBuilding,
-      code: "CIMAC",
-      display_name: "商铺区",
-      project_id: otherProject,
-      project_code: "CIMAC",
-      project_name: "建材城",
+      code: "SACSI8",
+      display_name: "8#公寓",
+      project_id: project,
+      project_code: "SACSI",
+      project_name: "公寓项目",
       allows_sale: false,
     },
   ];
@@ -260,7 +259,7 @@ describe("asset directory UI", () => {
     await render(value);
     expect(host.querySelector('[aria-label="资产楼栋"]')).toBeNull();
     const index = host.querySelector('[aria-label="资产楼栋浏览"]')!;
-    expect(index.querySelectorAll("button")).toHaveLength(2);
+    expect(index.querySelectorAll("button")).toHaveLength(3);
     const next = [...index.querySelectorAll("button")].find((item) =>
       item.textContent?.includes("11#公寓"),
     )!;
@@ -906,21 +905,18 @@ describe("asset directory UI", () => {
     await openDetails("登记待收依据");
     expect(drawer()?.textContent).toContain("车位尾款已确认待收");
   });
-  it("immediately clears selected record and status editor when the project changes before the server response", async () => {
+  it("immediately clears selected record and status editor when the building changes before the server response", async () => {
     await render(data(), true);
     await selectFirst();
     await openMaintenance();
     expect(
       document.querySelector("[data-condition-target]")?.getAttribute("data-condition-target"),
     ).toBe(uuid(100));
-    const projectSelect = host.querySelector('[aria-label="资产项目"]') as HTMLSelectElement;
-    await act(async () => {
-      projectSelect.value = otherProject;
-      projectSelect.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    expect(host.querySelector('[aria-label="资产项目"]')).toBeNull();
+    await act(async () => button("8#公寓")!.click());
     expect(document.querySelector("[data-condition-target]")).toBeNull();
     expect(document.querySelector('[aria-label="资产 101 的档案"]')).toBeNull();
-    expect(mocks.push).toHaveBeenCalledWith(expect.stringContaining(`project=${otherProject}`), {
+    expect(mocks.push).toHaveBeenCalledWith(expect.stringContaining(`building=${otherBuilding}`), {
       scroll: false,
     });
     expect(
@@ -994,7 +990,7 @@ describe("asset directory UI", () => {
     await render();
     await selectFirst();
     const next = data();
-    next.query.project = otherProject;
+    next.query.project = project;
     next.query.building = otherBuilding;
     next.building = next.buildings[1];
     next.rows = [];
@@ -1077,11 +1073,11 @@ describe("asset directory UI", () => {
     expect(host.querySelectorAll("[data-unit-card-id]")).toHaveLength(2);
     expect(drawer()?.querySelector('[aria-label="资产 101 的档案"]')).toBeTruthy();
   });
-  it("gates state actions to existing admin permission and hides sale setup for CIMAC", async () => {
+  it("gates state actions to existing admin permission and hides sale setup when disabled", async () => {
     const value = data();
     value.building = value.buildings[1];
     value.query.building = otherBuilding;
-    value.query.project = otherProject;
+    value.query.project = project;
     value.rows = value.rows.map((record) => ({
       ...record,
       unit: { ...record.unit, building_id: otherBuilding },
@@ -1090,7 +1086,7 @@ describe("asset directory UI", () => {
     await selectFirst();
     expect(button("核对 / 修改运行条件")).toBeUndefined();
     await openTab("资料");
-    expect(drawer()?.textContent).toContain("CIMAC 只租不卖");
+    expect(drawer()?.textContent).not.toContain("CIMAC");
     expect(host.querySelector('select[name="business"] option[value="sale"]')).toBeNull();
   });
   it("uses the existing status audit service only after opening history and shows explicit failures", async () => {

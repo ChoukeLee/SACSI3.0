@@ -37,81 +37,77 @@ function newestFirst<T extends { id: string }>(rows: T[], date: (row: T) => stri
 
 export async function fetchUnitProfile(unitId: string): Promise<UnitProfileData | null> {
   const supabase = await createClient();
-  const { data: unit, error: unitError } = await supabase
+  const { data, error: unitError } = await supabase
     .from("units")
-    .select("*")
+    .select("*,building:buildings!inner(display_name,code,project:projects!inner(code))")
     .eq("id", unitId)
-    .maybeSingle();
+    .eq("building.project.code", "SACSI")
+    .maybeSingle<
+      UnitRow & { building: { display_name: string; code: string; project: { code: string } } }
+    >();
   if (unitError) throw new Error("UnitProfileUnavailable");
-  if (!unit) return null;
-  const [
-    buildingResult,
-    positionResult,
-    dailyBookings,
-    leaseContracts,
-    saleContracts,
-    receivables,
-    payments,
-  ] = await Promise.all([
-    supabase.from("buildings").select("display_name, code").eq("id", unit.building_id).single(),
-    supabase.from("unit_operational_position").select("*").eq("id", unitId).single(),
-    fetchAllPages<DailyBookingRow>(
-      (from, to) =>
-        supabase
-          .from("daily_bookings")
-          .select("*", { count: "exact" })
-          .eq("unit_id", unitId)
-          .order("check_in", { ascending: false })
-          .order("id")
-          .range(from, to),
-      "daily bookings",
-    ),
-    fetchAllPages<LeaseContractRow>(
-      (from, to) =>
-        supabase
-          .from("lease_contracts")
-          .select("*", { count: "exact" })
-          .eq("unit_id", unitId)
-          .order("start_date", { ascending: false })
-          .order("id")
-          .range(from, to),
-      "lease contracts",
-    ),
-    fetchAllPages<SaleContractRow>(
-      (from, to) =>
-        supabase
-          .from("sale_contracts")
-          .select("*", { count: "exact" })
-          .eq("unit_id", unitId)
-          .order("signed_date", { ascending: false })
-          .order("id")
-          .range(from, to),
-      "sale contracts",
-    ),
-    fetchAllPages<ReceivableRow>(
-      (from, to) =>
-        supabase
-          .from("receivables")
-          .select("*", { count: "exact" })
-          .eq("unit_id", unitId)
-          .order("due_date", { ascending: false })
-          .order("id")
-          .range(from, to),
-      "receivables",
-    ),
-    fetchAllPages<PaymentRow>(
-      (from, to) =>
-        supabase
-          .from("payments")
-          .select("*", { count: "exact" })
-          .eq("unit_id", unitId)
-          .order("payment_date", { ascending: false })
-          .order("id")
-          .range(from, to),
-      "payments",
-    ),
-  ]);
-  if (buildingResult.error || positionResult.error) throw new Error("UnitProfileUnavailable");
+  if (data?.building?.project?.code !== "SACSI") return null;
+  const { building, ...unit } = data;
+  const [positionResult, dailyBookings, leaseContracts, saleContracts, receivables, payments] =
+    await Promise.all([
+      supabase.from("unit_operational_position").select("*").eq("id", unitId).single(),
+      fetchAllPages<DailyBookingRow>(
+        (from, to) =>
+          supabase
+            .from("daily_bookings")
+            .select("*", { count: "exact" })
+            .eq("unit_id", unitId)
+            .order("check_in", { ascending: false })
+            .order("id")
+            .range(from, to),
+        "daily bookings",
+      ),
+      fetchAllPages<LeaseContractRow>(
+        (from, to) =>
+          supabase
+            .from("lease_contracts")
+            .select("*", { count: "exact" })
+            .eq("unit_id", unitId)
+            .order("start_date", { ascending: false })
+            .order("id")
+            .range(from, to),
+        "lease contracts",
+      ),
+      fetchAllPages<SaleContractRow>(
+        (from, to) =>
+          supabase
+            .from("sale_contracts")
+            .select("*", { count: "exact" })
+            .eq("unit_id", unitId)
+            .order("signed_date", { ascending: false })
+            .order("id")
+            .range(from, to),
+        "sale contracts",
+      ),
+      fetchAllPages<ReceivableRow>(
+        (from, to) =>
+          supabase
+            .from("receivables")
+            .select("*", { count: "exact" })
+            .eq("unit_id", unitId)
+            .order("due_date", { ascending: false })
+            .order("id")
+            .range(from, to),
+        "receivables",
+      ),
+      fetchAllPages<PaymentRow>(
+        (from, to) =>
+          supabase
+            .from("payments")
+            .select("*", { count: "exact" })
+            .eq("unit_id", unitId)
+            .order("payment_date", { ascending: false })
+            .order("id")
+            .range(from, to),
+        "payments",
+      ),
+    ]);
+  if (positionResult.error) throw new Error("UnitProfileUnavailable");
 
   // A historical financial row may omit unit_id but retain its explicit business
   // relationship. Never override a recorded non-null unit (e.g. a corrected room),
@@ -302,7 +298,7 @@ export async function fetchUnitProfile(unitId: string): Promise<UnitProfileData 
   return {
     unit: unit as UnitRow,
     position: positionResult.data as UnitPosition,
-    buildingName: buildingResult.data?.display_name ?? buildingResult.data?.code ?? "-",
+    buildingName: building.display_name ?? building.code ?? "-",
     dailyBookings,
     leaseContracts,
     saleContracts,

@@ -14,7 +14,7 @@ export interface LeaseScopePreference {
   cookieName: string;
   serverResolved: boolean;
 }
-export function leaseScopeCookieName(viewerId?: string, workArea: "sacsi" | "cimac" = "sacsi") {
+export function leaseScopeCookieName(viewerId?: string, workArea: "sacsi" = "sacsi") {
   return viewerId && uuid.test(viewerId) ? `${workArea}_lease_scope_${viewerId}` : undefined;
 }
 export function defaultLeaseScope(buildings: LeaseBuilding[]) {

@@ -1,7 +1,6 @@
 import { beforeAll, afterAll, it, expect } from "vitest";
 import { createNativePaymentPostgres } from "./helpers/native-payment-postgres";
 import { installApplicationRebuild } from "./helpers/application-rebuild";
-import { cimacFinanceBlockedShops } from "../src/features/business-actions/cimac-finance";
 let cluster: Awaited<ReturnType<typeof createNativePaymentPostgres>>;
 let db: Awaited<ReturnType<typeof cluster.connect>>;
 beforeAll(async () => {
@@ -71,13 +70,13 @@ it("rebuilds the bounded read models without new privileged functions or anonymo
 it("refuses to rebuild over an existing database", async () => {
   await expect(installApplicationRebuild(db)).rejects.toThrow("Fresh test database required");
 });
-it("matches the connector's shop exclusions only in the specified workflows", async () => {
+it("preserves historical shop exclusions for archived transactions", async () => {
   for (const workflow of ["finance_completion", "preopening_maintenance", "reserved_contracts"]) {
     const { rows } = await db.query(
       "select n::text as shop from generate_series(100,9999) n where private.cimac_shop_excluded_v1($1,n::text) order by n",
       [workflow],
     );
-    expect(rows.map((row) => row.shop)).toEqual(cimacFinanceBlockedShops);
+    expect(rows.map((row) => row.shop)).toEqual(["231"]);
   }
   const { rows } = await db.query(`select private.cimac_shop_excluded_v1('unknown','214') unknown,
     has_function_privilege('authenticated','private.cimac_shop_excluded_v1(text,text)','execute') direct,

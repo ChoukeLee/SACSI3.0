@@ -11,10 +11,15 @@ import { decodePaymentContext } from "@/features/finance/payment-context";
 
 let cluster: Awaited<ReturnType<typeof createNativePaymentPostgres>>;
 let db: pg.Client;
+const sacsi = randomUUID();
 beforeAll(async () => {
   cluster = await createNativePaymentPostgres();
   db = await cluster.connect();
   await installApplicationRebuild(db);
+  await db.query(
+    "insert into projects(id,code,display_name,access_mode,allows_long_lease) values($1,'SACSI','Synthetic finance project','open',true)",
+    [sacsi],
+  );
 }, 45000);
 afterAll(async () => {
   await cluster?.close();
@@ -85,7 +90,14 @@ function authenticatedClient(actor: string): Pick<SupabaseClient, "from"> {
       if (!Object.hasOwn(allowedColumns, table)) throw new Error("Unknown native read table");
       return {
         select(columns: string) {
-          const selected = columns.split(",");
+          // The building lookup now requires a visible parent project. Accept
+          // only the exact embedded projection and reproduce its real RLS join.
+          const joinedProject =
+            table === "buildings" &&
+            columns === "id,project_id,project:projects!inner(id,code,is_active),display_name";
+          const selected = joinedProject
+            ? ["id", "display_name", "project_id"]
+            : columns.split(",");
           if (
             !selected.length ||
             selected.some((column) => !allowedColumns[table].includes(column))
@@ -103,7 +115,13 @@ function authenticatedClient(actor: string): Pick<SupabaseClient, "from"> {
                     // JSON conversion reproduces PostgREST ISO dates and numeric values.
                     // Every interpolated identifier was checked against the fixed list above.
                     const result = await db.query(
-                      `select to_jsonb(s) doc from (select ${selected.join(",")} from public.${table} where id=$1::uuid) s`,
+                      joinedProject
+                        ? `select to_jsonb(s) doc from (
+                       select b.id,b.project_id,b.display_name,
+                       jsonb_build_object('id',p.id,'code',p.code,'is_active',p.is_active) as project
+                       from public.buildings b join public.projects p on p.id=b.project_id
+                       where b.id=$1::uuid) s`
+                        : `select to_jsonb(s) doc from (select ${selected.join(",")} from public.${table} where id=$1::uuid) s`,
                       [target],
                     );
                     if (result.rows.length > 1) throw new Error("Duplicate native ID read");
@@ -133,11 +151,11 @@ async function login(actor: string) {
   ]);
   await db.query("set role authenticated");
 }
-async function fixture(restricted = false) {
+async function fixture(scope: "SACSI" | "other" | "restricted" = "SACSI") {
   await owner();
   const f = {
     actor: randomUUID(),
-    project: randomUUID(),
+    project: scope === "SACSI" ? sacsi : randomUUID(),
     building: randomUUID(),
     unit: randomUUID(),
     customer: randomUUID(),
@@ -156,10 +174,11 @@ async function fixture(restricted = false) {
     "insert into user_profiles(id,role,display_name) values($1,'finance','Synthetic finance reader')",
     [f.actor],
   );
-  await db.query(
-    "insert into projects(id,code,display_name,access_mode,allows_long_lease) values($1::uuid,$1::text,'Synthetic finance project',$2,true)",
-    [f.project, restricted ? "restricted" : "open"],
-  );
+  if (scope !== "SACSI")
+    await db.query(
+      "insert into projects(id,code,display_name,access_mode,allows_long_lease) values($1::uuid,$1::text,'Synthetic finance project',$2,true)",
+      [f.project, scope === "restricted" ? "restricted" : "open"],
+    );
   await db.query(
     "insert into buildings(id,project_id,code,display_name) values($1::uuid,$2,$1::text,'Synthetic finance building')",
     [f.building, f.project],
@@ -270,8 +289,23 @@ it("keeps original currency payment, selected XOF ledger and explicit allocation
 });
 
 it("returns 404 for explicitly selected ledger and receivable IDs hidden by real project RLS", async () => {
-  const f = await fixture(true);
+  const f = await fixture("restricted");
   const client = authenticatedClient(f.actor);
+  for (const [kind, id] of [
+    ["ledger", f.ledger],
+    ["receivables", f.receivable],
+  ] as const)
+    await expect(readFinanceRecordContext(client, { kind, id })).rejects.toMatchObject({
+      status: 404,
+    });
+});
+
+it("denies a visible foreign project before returning SACSI finance details", async () => {
+  const f = await fixture("other");
+  const client = authenticatedClient(f.actor);
+  expect((await db.query("select id from ledger_entries where id=$1", [f.ledger])).rows).toEqual([
+    { id: f.ledger },
+  ]);
   for (const [kind, id] of [
     ["ledger", f.ledger],
     ["receivables", f.receivable],

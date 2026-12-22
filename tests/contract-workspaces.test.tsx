@@ -205,7 +205,7 @@ it("sale missing managed obligations remains unknown instead of treating cash or
   expect(dialog.textContent).toContain("Aucune créance vérifiée");
 });
 
-it("keeps a no-sale CIMAC project read-only even when sale action capabilities are present", async () => {
+it("keeps a no-sale OTHER project read-only even when sale action capabilities are present", async () => {
   const projectId = "11111111-1111-4111-8111-111111111111";
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
@@ -221,9 +221,9 @@ it("keeps a no-sale CIMAC project read-only even when sale action capabilities a
         buildings={[
           {
             ...buildings[0],
-            code: "CIMAC1",
+            code: "OTHER1",
             project_id: projectId,
-            project: { id: projectId, code: "CIMAC", display_name: "CIMAC", allows_sale: false },
+            project: { id: projectId, code: "OTHER", display_name: "OTHER", allows_sale: false },
           },
         ]}
         initialProject={projectId}
@@ -237,7 +237,7 @@ it("keeps a no-sale CIMAC project read-only even when sale action capabilities a
     ),
   );
   expect(host.textContent).toContain("当前项目不开展出售业务");
-  expect(host.textContent).toContain("CIMAC 只租不卖");
+  expect(host.textContent).toContain("当前项目未开放出售");
   expect(host.querySelector("[data-sale-room-id], table")).toBeNull();
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(host.textContent).not.toContain("登记收款");

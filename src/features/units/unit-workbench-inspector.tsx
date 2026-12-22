@@ -199,7 +199,6 @@ function UnitAssetDetails({
   const zh = locale === "zh",
     t = dictionaries[locale].units;
   const { unit, position } = record;
-  const isCimac = building.project_code === "CIMAC";
   return (
     <>
       <section className={styles.detailSection}>
@@ -288,13 +287,6 @@ function UnitAssetDetails({
       </section>
       <section className={styles.detailSection}>
         <h3>{zh ? "业务配置与标准价" : "Activités et tarifs configurés"}</h3>
-        {isCimac ? (
-          <p className={styles.note}>
-            {zh
-              ? "CIMAC 只租不卖；建设交付与租赁状态分别查看。"
-              : "CIMAC : location uniquement, sans vente ; livraison et occupation restent distinctes."}
-          </p>
-        ) : null}
         {!record.flags.some((flag) => building.allows_sale || flag.business_type !== "sale") ? (
           <p className={styles.note}>
             {zh
@@ -655,7 +647,6 @@ function UnitCustomerOverview({
           project: building.project_id,
           building: building.id,
           returnTo,
-          workArea: building.project_code === "CIMAC" ? "cimac" : "sacsi",
         });
         return (
           <section

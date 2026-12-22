@@ -9,7 +9,7 @@ export interface WorkbenchRecordLink {
   building?: string | null;
   returnTo?: string | null;
   /** Explicit UI boundary; it never grants permission to a project. */
-  workArea?: "sacsi" | "cimac";
+  workArea?: "sacsi";
 }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -31,16 +31,12 @@ const directBusinessPaths = new Set([
   "reports",
   "daily-rentals",
   "daily-rentals/receipts",
-  "cimac",
-  "cimac/customers",
-  "cimac/assets",
-  "cimac/apartments",
-  "cimac/finance",
-  "cimac/contracts",
-  "cimac/reports",
-  "cimac/map",
   "settings/finance-reconciliation",
 ]);
+const retiredProjects = new Set(["cimac", "33c1528b-6c2f-45fd-bbf1-92863765809a"]);
+export function isRetiredProject(value: string) {
+  return retiredProjects.has(value.trim().toLowerCase());
+}
 const sensitiveParameters = new Set([
   "token",
   "access_token",
@@ -75,19 +71,15 @@ export function safeWorkbenchReturnTo(value: unknown): string | null {
   }
   if (url.origin !== returnOrigin || url.username || url.password) return null;
   const path = url.pathname.replace(/^\/fr\//, "/").slice(1);
-  const detail = path.match(
-    /^(customers|units|cimac\/customers|cimac\/assets|cimac\/contracts)\/([^/]+)(?:\/(collect))?$/,
-  );
-  if (detail?.[3] && detail[1] !== "cimac/contracts") return null;
-  const historicalSale = path.match(/^cimac\/contracts\/history\/sales\/([^/]+)$/);
-  if (
-    !directBusinessPaths.has(path) &&
-    !(detail && uuid.test(detail[2])) &&
-    !(historicalSale && uuid.test(historicalSale[1]))
-  )
-    return null;
+  const detail = path.match(/^(?:customers|units)\/([^/]+)$/);
+  if (!directBusinessPaths.has(path) && !(detail && uuid.test(detail[1]))) return null;
   for (const [key, parameter] of [...url.searchParams.entries()]) {
     if (sensitiveParameters.has(key.toLowerCase()) || controlCharacters.test(parameter))
+      return null;
+    if (
+      ["project", "projectid", "workspace", "workarea"].includes(key.toLowerCase()) &&
+      isRetiredProject(parameter)
+    )
       return null;
     if (key.toLowerCase() === "returnto") url.searchParams.delete(key);
   }
@@ -104,22 +96,12 @@ export function buildWorkbenchRecordHref({
   workArea,
 }: WorkbenchRecordLink): string | null {
   if (!uuid.test(id) || !Object.prototype.hasOwnProperty.call(targetKeys, workspace)) return null;
+  if ((workArea && workArea !== "sacsi") || (project && isRetiredProject(project))) return null;
   const params = new URLSearchParams();
   params.set(targetKeys[workspace], id);
   if (project && uuid.test(project)) params.set("project", project);
   if (building && uuid.test(building)) params.set("building", building);
   const safeReturn = safeWorkbenchReturnTo(returnTo);
   if (safeReturn) params.set("returnTo", safeReturn);
-  if (workArea === "cimac") {
-    params.delete(targetKeys[workspace]);
-    params.delete("project");
-    if (workspace === "sales")
-      return `${locale === "fr" ? "/fr" : ""}/cimac/contracts/history/sales/${id}${params.size ? `?${params}` : ""}`;
-    if (workspace === "leases") {
-      params.set("contract", id);
-      return `${locale === "fr" ? "/fr" : ""}/cimac/contracts?${params}`;
-    }
-    return `${locale === "fr" ? "/fr" : ""}/cimac/${workspace === "units" ? "assets" : "customers"}/${id}${params.size ? `?${params}` : ""}`;
-  }
   return `${locale === "fr" ? "/fr" : ""}/${workspace}?${params}`;
 }

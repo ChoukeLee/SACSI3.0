@@ -21,7 +21,6 @@ const mocks = vi.hoisted(() => ({
   fetchAssetOperations: vi.fn(),
   getCurrentUser: vi.fn(),
   cookieGet: vi.fn(),
-  redirectLegacyCimac: vi.fn(),
   redirect: vi.fn((path: string) => {
     throw new Error(path);
   }),
@@ -30,9 +29,6 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth", () => ({ getCurrentUser: mocks.getCurrentUser }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: mocks.cookieGet }) }));
-vi.mock("@/features/cimac/cimac-legacy-redirect", () => ({
-  redirectLegacyCimac: mocks.redirectLegacyCimac,
-}));
 vi.mock("@/features/leases/lease-lazy-view", () => ({ LeaseLazyView: () => null }));
 vi.mock("@/features/leases/lease-workspace-data", () => ({ loadLeaseWorkspace: vi.fn() }));
 vi.mock("@/features/leases/unified-lease-collections-page", () => ({

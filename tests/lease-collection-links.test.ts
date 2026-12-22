@@ -9,16 +9,16 @@ const id = "11111111-1111-4111-8111-111111111111";
 
 describe("lease collection navigation", () => {
   it.each(["zh", "fr"] as const)(
-    "keeps %s park collections and safe return destinations inside the park workspace",
+    "keeps %s collection in the active workspace and drops retired return destinations",
     (locale) => {
       const prefix = locale === "fr" ? "/fr" : "";
       const returnTo = `${prefix}/cimac/contracts?contract=${id}`;
       const link = new URL(
-        buildLeaseCollectionHref({ contractId: id, locale, returnTo, workArea: "cimac" })!,
+        buildLeaseCollectionHref({ contractId: id, locale, returnTo })!,
         "https://local.invalid",
       );
-      expect(link.pathname).toBe(`${prefix}/cimac/contracts/${id}/collect`);
-      expect(link.searchParams.get("returnTo")).toBe(returnTo);
+      expect(link.pathname).toBe(`${prefix}/leases/${id}/collect`);
+      expect(link.searchParams.has("returnTo")).toBe(false);
     },
   );
   it("keeps new collection audits recognizable in both languages", () => {

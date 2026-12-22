@@ -403,7 +403,7 @@ describe("independent asset dimensions", () => {
     expect(table.textContent).not.toContain("120.00万");
     expect(host.querySelectorAll("tbody tr")).toHaveLength(1);
   });
-  it("honors a project UUID link instead of the saved other project, including an inaccessible project", async () => {
+  it("rejects a retired or inaccessible project without falling back to a saved building", async () => {
     localStorage.setItem("sacsi_active_building_id", "sacsi-building");
     mocks.params = new URLSearchParams("project=project-cimac");
     const other = {
@@ -424,8 +424,8 @@ describe("independent asset dimensions", () => {
         />,
       ),
     );
-    expect(host.querySelector("tbody")?.textContent).toContain("CIMAC-ONLY");
-    expect(host.querySelector("tbody")?.textContent).not.toContain("101");
+    expect(host.querySelector("tbody")).toBeNull();
+    expect(host.textContent).not.toContain("CIMAC");
     mocks.params = new URLSearchParams("project=not-accessible");
     await act(async () =>
       root.render(

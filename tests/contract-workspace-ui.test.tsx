@@ -57,7 +57,6 @@ const render = async (
   locale: "zh" | "fr" = "zh",
   initialProject: string | null = data.query.projectId,
   scopePreference?: LeaseScopePreference,
-  workArea: "sacsi" | "cimac" = "sacsi",
 ) => {
   await act(async () =>
     flushSync(() =>
@@ -70,7 +69,6 @@ const render = async (
           locale={locale}
           initialProject={initialProject ?? undefined}
           scopePreference={scopePreference}
-          workArea={workArea}
         />,
       ),
     ),
@@ -132,21 +130,6 @@ afterEach(async () => {
   host.remove();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
-});
-it("retains the CIMAC contract table with full-scope stats and reads the next DB page", async () => {
-  const data = workspaceFixture({ total: 26 });
-  data.buildings[0].code = "CIMAC";
-  data.buildings[0].project!.code = "CIMAC";
-  await act(async () => render(data, "zh", workspaceProject, undefined, "cimac"));
-  expect(recordRequests()).toHaveLength(0);
-  expect(host.textContent).toContain("1–25 / 26");
-  expect(host.textContent).toContain("5,100");
-  const next = [...host.querySelectorAll("button")].find((b) => b.textContent === "下一页")!;
-  await act(async () => next.click());
-  await pause();
-  expect(host.textContent).toContain("26–26 / 26");
-  expect(host.querySelectorAll("tbody tr")).toHaveLength(1);
-  expect(recordRequests()).toHaveLength(1);
 });
 it.each(["zh", "fr"] as const)(
   "uses the original no-preference default building SSR result without another initial read (%s)",
@@ -473,64 +456,3 @@ it("keeps disabled historical units readable but excludes a daily-only available
   expect(document.querySelector(`option[value="${workspaceUnit}"]`)).toBeNull();
   expect(host.querySelectorAll("[data-room-id]")).toHaveLength(1);
 });
-it.each(["zh", "fr"] as const)(
-  "keeps CIMAC draft dates explicitly unknown in the real list, room and detail views (%s)",
-  async (locale) => {
-    const makeData = (
-      query = parseWorkspaceQuery({ projectId: workspaceProject, locale }),
-      mode: WorkspaceData["mode"] = "list",
-    ) => {
-      const data = workspaceFixture({}, query, mode);
-      data.buildings[0].code = "CIMAC";
-      data.buildings[0].display_name = "Synthetic CIMAC";
-      data.buildings[0].project!.code = "CIMAC";
-      Object.assign(data.contracts[0], {
-        status: "draft",
-        start_date: null,
-        expected_end_date: null,
-        paid_through_date: null,
-        expected_end_confirmed: true,
-      });
-      return data;
-    };
-    vi.mocked(fetch).mockImplementation(async (input: any) => {
-      const raw = Object.fromEntries(new URL(String(input), "http://local.invalid").searchParams),
-        mode = raw.mode as WorkspaceData["mode"];
-      delete raw.mode;
-      delete raw.contractId;
-      delete raw.roomOverview;
-      delete raw.workspace;
-      return Response.json(makeData(parseWorkspaceQuery(raw), mode));
-    });
-    const pending = locale === "zh" ? "待确认" : "À confirmer";
-    await act(async () => render(makeData(), locale, workspaceProject, undefined, "cimac"));
-    expect(host.textContent).toContain(
-      `${pending} → ${locale === "zh" ? "期限待确认" : "Fin à confirmer"}`,
-    );
-    expect(host.textContent).not.toMatch(/null|undefined|NaN|1970-01-01/);
-    const rooms = [...host.querySelectorAll("button")].find(
-      (b) => b.textContent === (locale === "zh" ? "楼层房源" : "Par étage"),
-    )!;
-    await act(async () => rooms.click());
-    await pause();
-    expect(host.textContent).toContain(`${pending} →`);
-    const details = [...host.querySelectorAll("button")].find(
-      (b) => b.getAttribute("title") === (locale === "zh" ? "查看详情" : "Voir les détails"),
-    )!;
-    expect(details).toBeTruthy();
-    await act(async () => details.click());
-    await pause();
-    expect(document.body.textContent).toContain(pending);
-    const inspector = host.querySelector(
-      `[aria-label="${locale === "zh" ? "合同预览" : "Aperçu du contrat"}"]`,
-    )!;
-    for (const label of locale === "zh" ? ["起租日期", "预计到期"] : ["Début", "Fin prévue"]) {
-      const fact = [...inspector.querySelectorAll("dt")].find(
-        (element) => element.textContent === label,
-      )?.parentElement;
-      expect(fact?.querySelector("dd")?.textContent).toBe(pending);
-    }
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(document.body.textContent).not.toMatch(/null|undefined|NaN|1970-01-01/);
-  },
-);

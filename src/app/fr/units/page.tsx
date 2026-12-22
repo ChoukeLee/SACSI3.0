@@ -6,7 +6,6 @@ import {
   UnitWorkbenchSkeleton,
 } from "@/features/units/unit-workbench-workspace";
 import type { UnitWorkbenchSearch } from "@/features/units/unit-workbench-model";
-import { redirectLegacyCimac } from "@/features/cimac/cimac-legacy-redirect";
 import { AssetOperationsPage } from "@/features/asset-operations/asset-operations-page";
 import {
   AssetBrowseNavigation,
@@ -28,7 +27,6 @@ export default async function FrenchUnitsPage({
   if (!user) redirect("/login");
   if (!["admin", "finance", "boss", "rental_sales"].includes(user.role)) redirect("/");
   const params = await searchParams;
-  await redirectLegacyCimac("units", params, "fr");
   const showOperatingAssets = canReadOperatingAssets(user.role);
   const view = showOperatingAssets ? parseAssetOperatingView(params.assetView) : undefined;
   const category = showOperatingAssets

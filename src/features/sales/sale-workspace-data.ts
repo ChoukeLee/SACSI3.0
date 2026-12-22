@@ -48,7 +48,7 @@ export async function loadSaleWorkspace(
   })) as unknown as (LeaseBuilding & {
     project: NonNullable<LeaseBuilding["project"]> & { allows_sale: boolean };
   })[];
-  const sacsiBuildings = buildings.filter((building) => building.project?.code !== "CIMAC");
+  const sacsiBuildings = buildings.filter((building) => building.project?.code === "SACSI");
   let projectId = resolveContractProjectLink(sacsiBuildings, params.project);
   let linkedBuilding: string | undefined;
   if (params.contract && !projectId && !params.building) {

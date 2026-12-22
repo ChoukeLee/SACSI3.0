@@ -82,7 +82,8 @@ describe("SACSI dashboard isolation and unavailable states", () => {
         await streamPage({ project: projectId, month: "2024-02" }, locale)
       ).finished;
       expect(html).toContain(locale === "zh" ? "租赁经营" : "Activité locative");
-      expect(html).toContain(locale === "zh" ? "项目范围" : "Périmètre du projet");
+      expect(html).not.toContain(locale === "zh" ? "项目范围" : "Périmètre du projet");
+      expect(html).toContain("SACSI");
       expect(html).toContain(locale === "zh" ? "逾期租金" : "Loyers en retard");
       expect(html).toContain(locale === "zh" ? "已录租金实收" : "Loyers encaissés enregistrés");
       expect(html).toContain(`${locale === "fr" ? "/fr" : ""}/finance?projectId=${projectId}`);
@@ -127,14 +128,11 @@ describe("SACSI dashboard isolation and unavailable states", () => {
   );
 
   it.each(["zh", "fr"] as const)(
-    "redirects legacy CIMAC code and immutable UUID in %s",
+    "refuses retired CIMAC code and immutable UUID in %s",
     async (locale) => {
       for (const project of ["CIMAC", "cimac", cimacId]) {
-        const result = (await ManagementPageContent({ locale, params: { project } }).catch(
-          (error: unknown) => error,
-        )) as Error & { digest: string };
-        expect(result.message).toBe("NEXT_REDIRECT");
-        expect(result.digest).toContain(`${locale === "fr" ? "/fr" : ""}/cimac`);
+        const html = await (await streamPage({ project }, locale)).finished;
+        expect(html).not.toMatch(/cimac/i);
       }
       expect(mocks.followups).not.toHaveBeenCalled();
       expect(mocks.cash).not.toHaveBeenCalled();

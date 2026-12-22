@@ -44,7 +44,6 @@ const fact = (label: string, children: ReactNode) => (
 
 /** SACSI viewing surface. Its caller retains all fresh-detail and operation guards. */
 export function LeaseRentalInspector({
-  workArea = "sacsi",
   projectCode,
   contract,
   unit,
@@ -114,7 +113,6 @@ export function LeaseRentalInspector({
     );
 
   const isSacsiApartment =
-    workArea === "sacsi" &&
     projectCode === "SACSI" &&
     (unit?.asset_subtype === "apartment" ||
       (unit?.asset_subtype == null && unit?.kind === "apartment"));
@@ -826,18 +824,11 @@ function RentalPaymentTable({
             </p>
           ) : null}
           {selected.notes ? <p>{selected.notes}</p> : null}
-          {detail.allocation?.originalPaymentId && contract.customer_id ? (
-            <Link
-              href={
-                (locale === "fr" ? "/fr" : "") +
-                "/finance?view=customers&customerId=" +
-                encodeURIComponent(contract.customer_id) +
-                "&tab=receipts#cimac-payment-" +
-                detail.allocation.originalPaymentId
-              }
-            >
-              {text("查看原收款及校正链", "Voir le reçu d’origine et ses corrections")} ↗
-            </Link>
+          {detail.allocation?.originalPaymentId ? (
+            <p>
+              {text("原收款编号", "Référence du reçu initial")} ·{" "}
+              {detail.allocation.originalPaymentId}
+            </p>
           ) : null}
         </div>
       ) : null}

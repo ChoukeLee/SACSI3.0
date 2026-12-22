@@ -1,10 +1,10 @@
+import { isUnsupportedContractScope } from "@/features/contracts/project-link";
 import { Suspense } from "react";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { SaleLazyView } from "@/features/sales/sale-lazy-view";
 import { loadSaleWorkspace, type SaleSearchParams } from "@/features/sales/sale-workspace-data";
 import { OperationalPageSkeleton } from "@/components/operational-page-skeleton";
-import { redirectLegacyCimac } from "@/features/cimac/cimac-legacy-redirect";
 
 export default async function FrenchSalesPage({
   searchParams,
@@ -14,8 +14,8 @@ export default async function FrenchSalesPage({
   const params = await searchParams;
   const user = await getCurrentUser();
   if (!user) redirect("/login");
+  if (isUnsupportedContractScope(params)) notFound();
   if (!["admin", "finance", "boss", "rental_sales"].includes(user.role)) redirect("/");
-  await redirectLegacyCimac("sales", params, "fr");
 
   return (
     <Suspense fallback={<OperationalPageSkeleton kind="records" rows={8} />}>

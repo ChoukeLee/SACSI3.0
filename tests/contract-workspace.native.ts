@@ -294,7 +294,7 @@ it("rejects direct-RPC null kind/mode rather than relying only on the HTTP parse
   await expect(db.query("select contract_workspace_read_rpc(null,'{}')")).rejects.toThrow();
   await expect(db.query("select contract_workspace_read_rpc('lease','{}',null)")).rejects.toThrow();
 });
-it("keeps real-schema CIMAC draft and terminated null contract periods unknown across list and full detail", async () => {
+it("blocks archived list and detail reads without changing unknown contract periods", async () => {
   const cimacProject = randomUUID(),
     cimacBuilding = randomUUID(),
     cimacUnits = [randomUUID(), randomUUID()],
@@ -327,23 +327,16 @@ it("keeps real-schema CIMAC draft and terminated null contract periods unknown a
   await db.query("set role authenticated");
   try {
     const scope = { projectId: cimacProject, buildingId: cimacBuilding, status: "all" };
-    const list = await read("lease", scope);
-    expect(list.contracts).toHaveLength(2);
-    expect(list.stats.active).toBe(0);
-    expect(list.stats.rent).toBe(0);
-    expect(list.stats.unknownContracts).toBe(2);
+    await expect(read("lease", scope)).rejects.toThrow();
     for (const id of cimacContracts) {
-      const detail = await read("lease", scope, "detail", id);
-      expect(detail.contracts[0]).toMatchObject({ id, start_date: null, expected_end_date: null });
-      expect(list.contracts.find((c) => c.id === id)).toMatchObject({
-        start_date: null,
-        expected_end_date: null,
-      });
-      expect(detail.accruals[id]).toBeNull();
-      expect(detail.attentionDue[id]).toBeNull();
-      expect(detail.receivables).toEqual([]);
+      await expect(read("lease", scope, "detail", id)).rejects.toThrow();
     }
   } finally {
     await db.query("reset role");
   }
+  const result = await db.query(
+    "select count(*)::int n from lease_contracts where id=any($1::uuid[]) and start_date is null and expected_end_date is null",
+    [cimacContracts],
+  );
+  expect(result.rows[0].n).toBe(2);
 });

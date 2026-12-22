@@ -1,5 +1,5 @@
 // Building codes are data-driven. Keeping this open avoids a code release for
-// every new building imported under a project such as CIMAC.
+// every new building imported under another project.
 export type BuildingCode = string;
 
 export type ProjectCode = string;

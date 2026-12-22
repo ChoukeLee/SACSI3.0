@@ -279,3 +279,74 @@ it("is stable invoker and grants neither anonymous nor service-role execution", 
     authenticated: true,
   });
 });
+
+it("isolates retired identities without losing unassigned or shared SACSI customers", async () => {
+  const retired = randomUUID(),
+    active = randomUUID(),
+    headerOnly = randomUUID(),
+    archived = randomUUID();
+  await db.query("begin");
+  try {
+    await db.query(
+      "insert into projects(id,code,display_name,access_mode) values($1,'CIMAC','Retired','restricted')",
+      [retired],
+    );
+    await db.query(
+      "insert into customers(id,name) values($1,'Retired current'),($2,'Retired historical'),($3,'Retired legacy payment')",
+      [active, archived, headerOnly],
+    );
+    await db.query(
+      "insert into payments(customer_id,source_type,payment_date,amount,currency,payment_method) values($1,'cimac_legacy',current_date,1,'XOF','cash')",
+      [headerOnly],
+    );
+    // Seed pre-retirement documentary records before switching to the employee role.
+    await db.query("alter table private.cimac_customer_memberships disable trigger user");
+    await db.query(
+      `insert into private.cimac_customer_memberships(project_id,customer_id,status,source_reference,recorded_by)
+       values($1,$2,'current','fixture',$5),($1,$3,'archived','fixture',$5),($1,$4,'archived','fixture',$5)`,
+      [retired, active, archived, shared, actor],
+    );
+    await db.query("alter table private.cimac_customer_memberships enable trigger user");
+    expect((await read({ projectId: "__unassigned__", search: "Retired" })).rows).toEqual([]);
+    expect((await read({ projectId: "__unassigned__", search: "Unassigned" })).rows[0].id).toBe(
+      unassigned,
+    );
+    expect((await read({ projectId: project }, "detail", shared)).profile?.id).toBe(shared);
+    await db.query("set role authenticated");
+    expect(
+      (
+        await db.query("select id from customers where id in ($1,$2,$3)", [
+          active,
+          archived,
+          headerOnly,
+        ])
+      ).rows,
+    ).toEqual([]);
+    const update = async (id: string) =>
+      (
+        await db.query(
+          "select customer_profile_save_rpc('update',$1,'{\"notes\":\"Synthetic correction\"}',null) as saved",
+          [id],
+        )
+      ).rows[0].saved;
+    expect(await update(archived)).toBeNull();
+    expect(await update(active)).toBeNull();
+    expect(await update(headerOnly)).toBeNull();
+    expect(await update(shared)).toMatchObject({ id: shared, notes: "Synthetic correction" });
+    await db.query("reset role");
+    await db.query("update projects set access_mode='restricted' where id=$1", [project]);
+    await db.query("set role authenticated");
+    expect(await update(shared)).toBeNull();
+    await db.query("reset role");
+    expect(
+      (
+        await db.query(
+          "select entity_id from audit_logs where entity_type='customer' and entity_id in ($1,$2,$3) and action='update'",
+          [active, archived, shared],
+        )
+      ).rows,
+    ).toEqual([{ entity_id: shared }]);
+  } finally {
+    await db.query("rollback");
+  }
+});

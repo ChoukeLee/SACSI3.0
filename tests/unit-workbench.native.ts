@@ -44,8 +44,8 @@ beforeAll(async () => {
     [f.hiddenProject, true],
   ] as const)
     await db.query(
-      "insert into projects(id,code,display_name,access_mode,allows_sale,allows_daily_rental,allows_long_lease) values($1::uuid,$1::text,'Synthetic asset project',$2,true,true,true)",
-      [id, restricted ? "restricted" : "open"],
+      "insert into projects(id,code,display_name,access_mode,allows_sale,allows_daily_rental,allows_long_lease) values($1::uuid,$3,'Synthetic asset project',$2,true,true,true)",
+      [id, restricted ? "restricted" : "open", restricted ? "HIDDEN" : "SACSI"],
     );
   for (const [building, project] of [
     [f.building, f.project],
@@ -125,6 +125,10 @@ function client(): Pick<SupabaseClient, "from"> {
         const predicates = filters.map((filter) => {
           if (filter.key === "project.is_active")
             return "exists(select 1 from public.projects p where p.id=t.project_id and p.is_active)";
+          if (filter.key === "project.code") {
+            values.push(filter.value);
+            return `exists(select 1 from public.projects p where p.id=t.project_id and p.code=$${values.length})`;
+          }
           if (!simpleColumns.has(filter.key)) throw new Error("Unexpected native asset filter");
           values.push(filter.value);
           return filter.in

@@ -11,11 +11,6 @@ import type {
 import type { LeaseBuilding } from "@/features/leases/project-scope";
 import type { ContractReceivableSummary, ContractSort } from "./contract-list-model";
 import type { LeaseOverdueResolution } from "@/features/leases/lease-receivable-summary";
-import {
-  readCimacContractAllocation,
-  decodeCimacLeaseCollectionProjection,
-} from "./cimac-contract-allocation";
-import { isCimacProtectedPayment } from "@/features/finance/cimac-payment-kinds";
 import { decodeLeaseRoomReceivables } from "@/features/leases/lease-room-overview-model";
 import { decodeSaleRoomFinance } from "@/features/sales/sale-room-overview-model";
 export type WorkspaceKind = "lease" | "sale";
@@ -300,6 +295,7 @@ export function decodeWorkspace(
   const buildings = new Map((data.buildings as LeaseBuilding[]).map((row) => [row.id, row]));
   for (const unit of units.values()) {
     const building = buildings.get(unit.building_id);
+    if (building?.project?.code === "CIMAC") throw new WorkspaceReadError(403);
     if (
       !building ||
       (query.projectId && building.project_id !== query.projectId) ||
@@ -411,46 +407,8 @@ export function decodeWorkspace(
     }
   }
   if (mode === "detail") {
-    const protectedPayments = (data.payments as PaymentRow[]).filter((p) =>
-      isCimacProtectedPayment(p.source_type),
-    );
-    if (protectedPayments.length) {
-      const contract = (data.contracts as WorkspaceContract[]).find((c) => c.id === contractId);
-      if (kind !== "lease" || !contract) throw new WorkspaceReadError();
-      try {
-        decodeCimacLeaseCollectionProjection(
-          { contractId, paymentCount: protectedPayments.length, payments: protectedPayments },
-          contractId!,
-          contract.customer_id,
-        );
-      } catch {
-        throw new WorkspaceReadError();
-      }
-    }
     for (const payment of data.payments as PaymentRow[]) {
-      if (isCimacProtectedPayment(payment.source_type)) {
-        const contract = (data.contracts as WorkspaceContract[]).find((c) => c.id === contractId);
-        const allocation =
-          kind === "lease" && contract
-            ? readCimacContractAllocation(payment, contractId, contract.customer_id)
-            : null;
-        if (
-          !allocation ||
-          !allocation.receivableIds.every((id) =>
-            (data.receivables as ReceivableRow[]).some(
-              (r) =>
-                r.id === id &&
-                r.source_type === "lease_contract" &&
-                r.source_id === contractId &&
-                ["lease_rent", "property_fee"].includes(r.category),
-            ),
-          )
-        )
-          throw new WorkspaceReadError();
-      } else if (
-        payment.source_id !== contractId ||
-        !paymentTypes[kind].includes(payment.source_type)
-      )
+      if (payment.source_id !== contractId || !paymentTypes[kind].includes(payment.source_type))
         throw new WorkspaceReadError();
       decimal(payment.amount);
       if (payment.exchange_rate_to_xof !== null) decimal(payment.exchange_rate_to_xof);
@@ -588,5 +546,8 @@ export function decodeWorkspace(
       throw new WorkspaceReadError();
     }
   }
-  return data as unknown as WorkspaceData;
+  return {
+    ...data,
+    buildings: [...buildings.values()].filter((building) => building.project?.code !== "CIMAC"),
+  } as unknown as WorkspaceData;
 }

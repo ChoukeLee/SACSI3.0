@@ -243,8 +243,8 @@ export function SaleNoSaleWorkspace({
         </h2>
         <p className="mt-2 text-sm text-muted-foreground">
           {zh
-            ? "CIMAC 只租不卖。建设、交付与租赁关系在资产及长租工作区查看。"
-            : "CIMAC est destiné à la location. Consultez les lots et les baux pour la construction et la livraison."}
+            ? "当前项目未开放出售，请在资产及长租工作区查看租赁情况。"
+            : "La vente est désactivée pour ce projet. Consultez les lots et les baux."}
         </p>
         <div className="mt-5 flex flex-wrap gap-5 text-sm text-blue-700 dark:text-blue-300">
           <Link

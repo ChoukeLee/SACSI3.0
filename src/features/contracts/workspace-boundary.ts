@@ -2,16 +2,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { LeaseBuilding } from "@/features/leases/project-scope";
 import { WorkspaceReadError, type WorkspaceQuery } from "./workspace-model";
 
-export type ContractWorkArea = "sacsi" | "cimac";
+export type ContractWorkArea = "sacsi";
 
 /** Workspace isolation is additional to, never a replacement for, the user's RLS. */
 export function contractBuildingsForWorkArea(
   buildings: LeaseBuilding[],
   workArea: ContractWorkArea,
 ) {
-  return buildings.filter((building) =>
-    workArea === "cimac" ? building.project?.code === "CIMAC" : building.project?.code !== "CIMAC",
-  );
+  if (workArea !== "sacsi") throw new WorkspaceReadError(403);
+  return buildings.filter((building) => building.project?.code === "SACSI");
 }
 
 export async function assertContractWorkspaceBoundary(
@@ -36,7 +35,6 @@ export async function assertContractWorkspaceBoundary(
   const allowed = contractBuildingsForWorkArea(buildings, workArea);
   const projectIds = new Set(allowed.map((building) => building.project_id));
   if (
-    (workArea === "cimac" && projectIds.size !== 1) ||
     (query.projectId && !projectIds.has(query.projectId)) ||
     (query.buildingId &&
       !allowed.some(

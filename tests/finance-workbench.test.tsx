@@ -58,8 +58,8 @@ const baseProps = (): FinanceWorkbenchProps => ({
     rows: [row],
   },
   projects: [
-    { id: project, code: "CIMAC", display_name: "科建建材城" },
-    { id: other, code: "SACSI", display_name: "公寓项目" },
+    { id: project, code: "SACSI", display_name: "公寓项目" },
+    { id: other, code: "OTHER", display_name: "测试项目" },
   ],
   buildings: [{ id: building, code: "B3", display_name: "第三栋", project_id: project }],
   reconciliation: null,
@@ -88,29 +88,28 @@ async function click(button: Element) {
 }
 describe("finance checking workbench", () => {
   it.each(["zh", "fr"] as const)(
-    "keeps CIMAC tabs, forms, paging and exports scoped without a fictitious daily-rental route in %s",
+    "keeps SACSI tabs, forms, paging and exports scoped in %s",
     async (locale) => {
       const props = baseProps();
       await render({
         locale,
-        workArea: "cimac",
         projectLocked: true,
         projects: props.projects.slice(0, 1),
       });
-      const prefix = locale === "fr" ? "/fr/cimac" : "/cimac";
+      const prefix = locale === "fr" ? "/fr" : "";
       expect(host.querySelector("form")?.getAttribute("action")).toBe(`${prefix}/finance`);
       expect(host.querySelector<HTMLInputElement>('input[name="projectId"]')?.value).toBe(project);
       expect(host.querySelector<HTMLSelectElement>("select")?.disabled).toBe(true);
       const links = [...host.querySelectorAll<HTMLAnchorElement>("a")].map((a) =>
         a.getAttribute("href")!,
       );
-      expect(links).toContain(`${prefix}/finance`);
+      expect(links).toContain(`${prefix}/daily-rentals/receipts`);
       expect(links).toContain(`${prefix}/reports`);
       expect(links).toContain(`${locale === "fr" ? "/fr" : ""}/settings/finance-reconciliation`);
       expect(
         links.some((href) => href.startsWith(`${prefix}/finance?`) && href.includes("page=2")),
       ).toBe(true);
-      expect(links.some((href) => href.includes("daily-rentals"))).toBe(false);
+      expect(links.some((href) => href.includes("/cimac"))).toBe(false);
       expect(
         links.every(
           (href) => href.startsWith(prefix) || href.includes("/settings/finance-reconciliation"),

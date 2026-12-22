@@ -49,7 +49,6 @@ const detailBatchSize = 100;
 export async function readUnitWorkbench(
   client: Client,
   input: UnitWorkbenchSearch = {},
-  workArea?: "sacsi",
 ): Promise<UnitWorkbenchData> {
   const query = parseUnitWorkbenchQuery(input);
   const buildingRows = await fetchAllPages<BuildingResult>(
@@ -62,6 +61,7 @@ export async function readUnitWorkbench(
         )
         .eq("is_active", true)
         .eq("project.is_active", true)
+        .eq("project.code", "SACSI")
         .order("code")
         .order("id")
         .range(from, to),
@@ -69,8 +69,7 @@ export async function readUnitWorkbench(
   );
   const buildings = buildingRows.flatMap((row): UnitWorkbenchBuilding[] => {
     const project = Array.isArray(row.project) ? row.project[0] : row.project;
-    if (!project || !row.project_id || (workArea === "sacsi" && project.code === "CIMAC"))
-      return [];
+    if (!project || !row.project_id || project.code !== "SACSI") return [];
     return [
       {
         id: row.id,
@@ -79,7 +78,7 @@ export async function readUnitWorkbench(
         project_id: row.project_id,
         project_code: project.code,
         project_name: project.display_name,
-        allows_sale: project.allows_sale && project.code !== "CIMAC",
+        allows_sale: project.allows_sale,
       },
     ];
   });
@@ -99,11 +98,15 @@ export async function readUnitWorkbench(
     };
   }
   let selectedUnit: FullUnit | null = null;
-  if (query.unit) {
+  if (query.unit && buildings.length) {
     const { data, error } = await client
       .from("units")
       .select(unitColumns)
       .eq("id", query.unit)
+      .in(
+        "building_id",
+        buildings.map((row) => row.id),
+      )
       .maybeSingle();
     if (error) throw new Error("AssetSelectionUnavailable");
     selectedUnit = data as FullUnit | null;
@@ -119,17 +122,20 @@ export async function readUnitWorkbench(
       .map((row) => row.project_id),
   );
   const candidates = buildings.filter((row) => projects.has(row.project_id));
-  const building = query.building
-    ? candidates.find(
-        (row) =>
-          row.id === query.building || row.code.toLowerCase() === query.building.toLowerCase(),
-      )
-    : ((selectedUnit ? candidates.find((row) => row.id === selectedUnit.building_id) : undefined) ??
-      candidates.find((row) => row.code === "SACSI7") ??
-      candidates[0]);
-  const scopeUnavailable =
-    !building &&
-    (!!(query.project || query.building) || (workArea === "sacsi" && !buildings.length));
+  const building =
+    input.unit && !selectedUnit
+      ? undefined
+      : query.building
+        ? candidates.find(
+            (row) =>
+              row.id === query.building || row.code.toLowerCase() === query.building.toLowerCase(),
+          )
+        : ((selectedUnit
+            ? candidates.find((row) => row.id === selectedUnit.building_id)
+            : undefined) ??
+          candidates.find((row) => row.code === "SACSI7") ??
+          candidates[0]);
+  const scopeUnavailable = !building;
   const blank: UnitWorkbenchData = {
     query,
     buildings,
@@ -309,5 +315,5 @@ export async function readUnitWorkbench(
 }
 
 export async function loadUnitWorkbench(input: UnitWorkbenchSearch = {}) {
-  return readUnitWorkbench(await createClient(), input, "sacsi");
+  return readUnitWorkbench(await createClient(), input);
 }

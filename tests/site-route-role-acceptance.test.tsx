@@ -33,7 +33,6 @@ vi.mock("@/app/management/management-data", () => ({
     state.reads();
     return [];
   },
-  getCimacOverview: vi.fn(),
 }));
 vi.mock("@/features/data-quality/quality-page-data", () => ({
   loadQualityPage: async () => {

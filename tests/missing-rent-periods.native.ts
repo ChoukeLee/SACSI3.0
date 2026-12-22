@@ -111,6 +111,33 @@ async function status(id: string, client = db) {
     .v;
 }
 
+it("rejects the retired CIMAC project even when the employee is an administrator", async () => {
+  const f = await seed(),
+    input = await payload(f),
+    id = randomUUID();
+  await owner();
+  await db.query("update projects set code='CIMAC' where id=$1", [f.project]);
+  await login(f.actor);
+  expect(
+    (await db.query("select public.can_access_unit($1) allowed", [f.unit])).rows[0].allowed,
+  ).toBe(false);
+  await expect(review(f.contract)).rejects.toThrow(/missingRentPermissionDenied/);
+  await expect(execute(f.contract, input, id)).rejects.toThrow(/missingRentPermissionDenied/);
+  await owner();
+  expect(
+    (
+      await db.query(
+        "select count(*)::int n from private.missing_rent_periods_requests where request_id=$1",
+        [id],
+      )
+    ).rows[0].n,
+  ).toBe(0);
+  expect(
+    (await db.query("select count(*)::int n from payments where source_id=$1", [f.contract]))
+      .rows[0].n,
+  ).toBe(1);
+});
+
 it("posts October and November together, leaves 100k due and preserves September debt and coverage", async () => {
   const f = await seed(),
     before = await review(f.contract),

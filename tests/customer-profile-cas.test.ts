@@ -45,8 +45,8 @@ describe("customer profile optional concurrency guard", () => {
     ]);
     expect(rpc).toHaveBeenCalledOnce();
     expect(rpc.mock.calls[0][1].p_operation).toBe("update");
-    expect(mocks.revalidate).toHaveBeenCalledWith("/cimac", "layout");
-    expect(mocks.revalidate).toHaveBeenCalledWith("/fr/cimac", "layout");
+    expect(mocks.revalidate).toHaveBeenCalledWith("/customers");
+    expect(mocks.revalidate).toHaveBeenCalledWith("/fr/customers");
   });
   it("does not log success or invalidate the workspace on a zero-row stale update", async () => {
     result = { data: null, error: null };

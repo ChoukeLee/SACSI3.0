@@ -7,7 +7,7 @@ import { ReportsView } from "@/features/reports/reports-view";
 import { reportExportHref, type ReportWorkspaceData } from "@/features/reports/report-read";
 
 const projectId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-const cimacId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const otherId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const entryId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 
 function fixture(kind: "ledger" | "receivables" = "ledger"): ReportWorkspaceData {
@@ -23,10 +23,7 @@ function fixture(kind: "ledger" | "receivables" = "ledger"): ReportWorkspaceData
   };
   return {
     query,
-    projects: [
-      { id: projectId, code: "SACSI", display_name: "SACSI" },
-      { id: cimacId, code: "CIMAC", display_name: "CIMAC" },
-    ],
+    projects: [{ id: projectId, code: "SACSI", display_name: "SACSI" }],
     result: {
       kind,
       page: 1,
@@ -90,17 +87,14 @@ function render(data = fixture(), locale: "zh" | "fr" = "zh") {
 
 describe("financial checking workspace", () => {
   it.each(["zh", "fr"] as const)(
-    "keeps CIMAC report filtering, trend links and source inspection inside the independent workspace in %s",
+    "keeps report filters, trend links and source inspection in SACSI in %s",
     (locale) => {
       const data = fixture();
-      data.workArea = "cimac";
-      data.query.projectId = cimacId;
-      data.projects = [{ id: cimacId, code: "CIMAC", display_name: "CIMAC" }];
       data.exportHref = reportExportHref(data.query);
       const host = render(data, locale);
-      const prefix = locale === "fr" ? "/fr/cimac" : "/cimac";
+      const prefix = locale === "fr" ? "/fr" : "";
       expect(host.querySelector("h1")?.textContent).toBe(
-        locale === "zh" ? "园区经营分析" : "Analyse du parc",
+        locale === "zh" ? "财务核查台" : "Contrôle financier",
       );
       for (const form of host.querySelectorAll("form"))
         expect(form.getAttribute("action")).toBe(`${prefix}/reports`);
@@ -114,7 +108,7 @@ describe("financial checking workspace", () => {
           (href) => href.startsWith(prefix) || href.startsWith("/api/reports/export?"),
         ),
       ).toBe(true);
-      expect(host.textContent).not.toContain(
+      expect(host.textContent).toContain(
         locale === "zh" ? "日租收款专题" : "Encaissements courts séjours",
       );
     },
@@ -237,19 +231,12 @@ describe("financial checking workspace", () => {
     },
   );
 
-  it("separates projects and removes the daily-rental shortcut for CIMAC", () => {
+  it("only offers the SACSI project and retains the daily rental shortcut", () => {
     const data = fixture();
-    let root = render(data);
+    const root = render(data);
     expect(root.querySelector('a[href="/daily-rentals/receipts"]')).not.toBeNull();
-    const cimacLink = root.querySelector<HTMLAnchorElement>(`a[href*="projectId=${cimacId}"]`);
-    expect(cimacLink).not.toBeNull();
-    expect(cimacLink?.textContent).toContain("CIMAC");
-    data.query.projectId = cimacId;
-    root = render(data);
-    expect(root.querySelector('a[href="/daily-rentals/receipts"]')).toBeNull();
-    expect(
-      root.querySelector('nav[aria-label="核查项目"] a[aria-current="page"]')?.textContent,
-    ).toContain("CIMAC");
+    expect(root.querySelector('a[href*="cimac"]')).toBeNull();
+    expect(root.textContent).not.toContain("CIMAC");
   });
 
   it("does not render a month control or trend for current receivables", () => {
@@ -454,7 +441,7 @@ describe("selected financial source retrieval", () => {
     data.result.rows[0].payment_id = paymentA;
     data.result.rows.push({
       ...data.result.rows[0],
-      id: cimacId,
+      id: otherId,
       payment_id: paymentB,
       unit_label: "202",
     });

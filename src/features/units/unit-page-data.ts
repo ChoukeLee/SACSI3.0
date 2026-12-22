@@ -59,7 +59,7 @@ const customerName = (customer: RelatedCustomer) => {
  */
 export async function loadUnitPageData() {
   const supabase = await createClient();
-  const [catalogUnits, positions] = await Promise.all([
+  const [catalog, positions] = await Promise.all([
     fetchAllPages<CatalogUnit>(
       (from, to) =>
         supabase
@@ -69,7 +69,7 @@ export async function loadUnitPageData() {
       id, building_id, code, unit_no, floor_label, kind, status, area_sqm, layout, furnishing, notes,
       operational_condition, reservation_holder_name, created_at, updated_at,
       asset_subtype, construction_status, location_grade, zone_label, occupancy_verified,
-      building:buildings!inner(id, code, display_name, is_active, project_id, project:projects(code, display_name)),
+      building:buildings!inner(id, code, display_name, is_active, project_id, project:projects!inner(code, display_name)),
       unit_business_flags(unit_id, business_type, is_enabled, default_price_xof),
       lease_contracts(unit_id, customer_id, expected_end_date, expected_end_confirmed, status, start_date, customer:customers(name)),
       sale_contracts(unit_id, customer_id, signed_date, status, customer:customers(name)),
@@ -81,6 +81,7 @@ export async function loadUnitPageData() {
             { count: "exact" },
           )
           .eq("building.is_active", true)
+          .eq("building.project.code", "SACSI")
           .eq("lease_contracts.status", "active")
           .eq("sale_contracts.status", "active")
           .in("daily_bookings.status", ["confirmed", "checked_in"])
@@ -108,19 +109,21 @@ export async function loadUnitPageData() {
   const managedLeaseUnitIds: string[] = [];
   const today = new Date().toISOString().slice(0, 10);
 
-  for (const unit of catalogUnits) {
+  const catalogUnits: CatalogUnit[] = [];
+  for (const unit of catalog) {
     const building = Array.isArray(unit.building) ? unit.building[0] : unit.building;
-    if (building) {
-      const project = Array.isArray(building.project) ? building.project[0] : building.project;
-      buildingById.set(building.id, {
-        id: building.id,
-        code: building.code,
-        display_name: building.display_name,
-        project_id: building.project_id,
-        project_code: project?.code ?? "SACSI",
-        project_name: project?.display_name ?? "SACSI 公寓项目",
-      });
-    }
+    if (!building) continue;
+    const project = Array.isArray(building.project) ? building.project[0] : building.project;
+    if (project?.code !== "SACSI") continue;
+    catalogUnits.push(unit);
+    buildingById.set(building.id, {
+      id: building.id,
+      code: building.code,
+      display_name: building.display_name,
+      project_id: building.project_id,
+      project_code: project.code,
+      project_name: project.display_name,
+    });
 
     businessFlagsMap[unit.id] = (unit.unit_business_flags ?? []) as UnitBusinessFlagRow[];
 
@@ -172,7 +175,11 @@ export async function loadUnitPageData() {
 
   return {
     units,
-    positionsMap: Object.fromEntries(positions.map((position) => [position.id, position])),
+    positionsMap: Object.fromEntries(
+      positions
+        .filter((position) => Object.hasOwn(businessFlagsMap, position.id))
+        .map((position) => [position.id, position]),
+    ),
     businessFlagsMap,
     managedLeaseUnitIds: Array.from(new Set(managedLeaseUnitIds)),
     unitPartySummaries,

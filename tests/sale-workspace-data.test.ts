@@ -186,7 +186,7 @@ it("locates a bare permalink outside the default building without dropping the e
   });
   expect(mock.rpc).toHaveBeenCalledTimes(1);
 });
-it("keeps CIMAC out of the legacy sale loader; the route redirects its history to the park archive", async () => {
+it("keeps retired CIMAC records out of the sale loader", async () => {
   await expect(loadSaleWorkspace("zh", { project: "CIMAC" })).rejects.toThrow();
   expect(mock.rpc).not.toHaveBeenCalled();
 });

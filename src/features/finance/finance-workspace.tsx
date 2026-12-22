@@ -5,7 +5,6 @@ import { unstable_rethrow } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAllPages } from "@/lib/supabase/fetch-all";
 import { parseFinanceRead } from "./finance-read";
-import { CimacExportActions } from "./cimac-export-actions";
 import { FinanceWorkbench } from "./finance-workbench";
 import { getFinanceActualCash } from "./finance-actual-cash-server";
 import { loadCashComparison } from "./finance-cash-comparison-server";
@@ -19,27 +18,23 @@ import {
   type FinanceProjectOption,
 } from "./finance-workbench-model";
 
-/** Shared content loader. Each workspace route fixes its project before the RPC. */
+/** Scope all reads to the active SACSI project, even for administrators. */
 export async function FinanceWorkspace({
   params,
   locale,
   canWrite,
-  workArea = "sacsi",
 }: {
   params: Record<string, string | string[] | undefined>;
   locale: "zh" | "fr";
   canWrite: boolean;
-  viewerId?: string;
-  workArea?: "sacsi" | "cimac";
 }) {
   const cashView =
-    workArea === "sacsi" &&
-    (params.view === "cash" ||
-      (!params.view &&
-        !params.kind &&
-        Object.keys(params).every((key) =>
-          ["projectId", "buildingId", "dateFrom", "dateTo"].includes(key),
-        )));
+    params.view === "cash" ||
+    (!params.view &&
+      !params.kind &&
+      Object.keys(params).every((key) =>
+        ["projectId", "buildingId", "dateFrom", "dateTo"].includes(key),
+      ));
   const today = new Date().toISOString().slice(0, 10);
   const query = parseFinanceRead(params);
   if (cashView) {
@@ -56,26 +51,31 @@ export async function FinanceWorkspace({
       (from, to) =>
         client
           .from("buildings")
-          .select("id,project_id,display_name,code")
+          .select("id,project_id,display_name,code,project:projects!inner(code)")
+          .eq("project.code", "SACSI")
           .order("id")
           .range(from, to),
       "finance buildings",
     ),
     fetchAllPages<FinanceProjectOption>(
       (from, to) =>
-        client.from("projects").select("id,code,display_name").order("id").range(from, to),
+        client
+          .from("projects")
+          .select("id,code,display_name")
+          .eq("code", "SACSI")
+          .eq("is_active", true)
+          .order("id")
+          .range(from, to),
       "finance projects",
     ),
   ]);
-  const projects = allProjects.filter(
-    (project) => project.code.toUpperCase() === workArea.toUpperCase(),
-  );
+  const projects = allProjects.filter((project) => project.code === "SACSI");
   if (projects.length !== 1) throw new Error("FinanceWorkspaceProjectUnavailable");
   const project = projects[0];
   const buildings = allBuildings.filter((building) => building.project_id === project.id);
   const projectMismatch = !!query.filters.projectId && query.filters.projectId !== project.id;
   query.filters.projectId = project.id;
-  const prefix = `${locale === "fr" ? "/fr" : ""}${workArea === "cimac" ? "/cimac" : ""}`;
+  const prefix = locale === "fr" ? "/fr" : "";
   if (projectMismatch || !financeScopeIsValid(query, projects, buildings)) {
     return (
       <section role="alert" className="space-y-3 rounded-xl border bg-card p-6">
@@ -152,17 +152,9 @@ export async function FinanceWorkspace({
       locale={locale}
       canWrite={canWrite}
       today={today}
-      workArea={workArea}
+
       projectLocked
       reconciliationPending
-      exportActions={
-        <CimacExportActions
-          kind={query.kind}
-          filters={query.filters}
-          locale={locale}
-          workArea={workArea}
-        />
-      }
     />
   );
 }

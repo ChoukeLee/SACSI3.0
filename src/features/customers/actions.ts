@@ -105,8 +105,6 @@ export async function updateCustomer(
 
   revalidatePath("/customers");
   revalidatePath("/fr/customers");
-  revalidatePath("/cimac", "layout");
-  revalidatePath("/fr/cimac", "layout");
   revalidatePath(`/customers/${id}`);
   revalidatePath(`/fr/customers/${id}`);
 

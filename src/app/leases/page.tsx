@@ -1,5 +1,6 @@
+import { isUnsupportedContractScope } from "@/features/contracts/project-link";
 import { Suspense } from "react";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { LeaseLazyView } from "@/features/leases/lease-lazy-view";
 import { LeaseBrowsePreference, LeaseBrowseToolbar } from "@/features/leases/lease-browse-toolbar";
@@ -8,7 +9,6 @@ import { LeaseWorkbenchFrame } from "@/features/leases/lease-workbench-frame";
 import { UnifiedLeaseCollectionsPage } from "@/features/leases/unified-lease-collections-page";
 import { parseCollectionCategory } from "@/features/leases/unified-lease-collections-model";
 import { OperationalPageSkeleton } from "@/components/operational-page-skeleton";
-import { redirectLegacyCimac } from "@/features/cimac/cimac-legacy-redirect";
 import {
   canReadOperatingAssets,
   OperatingAssetDirectoryPage,
@@ -21,6 +21,7 @@ export default async function LeasesPage({
 }: {
   searchParams: Promise<{
     project?: string | string[];
+    workspace?: string | string[];
     building?: string | string[];
     contract?: string | string[];
     returnTo?: string | string[];
@@ -36,6 +37,7 @@ export default async function LeasesPage({
     throw new Error("ContractProjectUnavailable");
   const user = await getCurrentUser();
   if (!user) redirect("/login");
+  if (isUnsupportedContractScope(params)) notFound();
   if (!["admin", "front_desk", "finance", "boss", "rental_sales"].includes(user.role))
     redirect("/");
   if (user.role === "front_desk") {
@@ -47,7 +49,6 @@ export default async function LeasesPage({
     redirect(`/fr/leases${query.size ? `?${query}` : ""}`);
   }
 
-  await redirectLegacyCimac("leases", params, "zh");
   const browseViewerId = canReadOperatingAssets(user.role) ? user.id : undefined;
   const { category, searchQuery, rememberCategory } = browseViewerId
     ? await readLeaseBrowseView(params, browseViewerId)
