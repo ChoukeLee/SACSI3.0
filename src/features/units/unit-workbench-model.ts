@@ -38,7 +38,8 @@ export interface UnitWorkbenchRecord {
   business?: UnitBusinessSummary;
 }
 export interface UnitWorkbenchPositionRecord {
-  unit: Pick<UnitRow, "occupancy_verified" | "construction_status">;
+  unit: Pick<UnitRow, "occupancy_verified" | "construction_status"> &
+    Partial<Pick<UnitRow, "status">>;
   position: UnitPosition | null;
   business?: UnitBusinessSummary;
 }
@@ -127,11 +128,18 @@ export function unitOccupancyText(record: UnitWorkbenchPositionRecord, locale: L
     return zh ? "日租与长租同时占用 · 需核对" : "Séjour et bail simultanés · à vérifier";
   if (record.position?.daily_occupied) return zh ? "日租实际入住" : "Séjour effectif";
   if (record.position?.lease_occupied) return zh ? "长租占用" : "Bail actif";
+  if (record.unit.status === "leased")
+    return zh ? "已登记出租 · 当前租约待核实" : "Location enregistrée · bail actuel à vérifier";
+  if (record.position?.ownership === "sold" || record.unit.status === "sold")
+    return zh ? "已售 · 暂无租住记录" : "Vendu · aucun bail ni séjour en cours";
   if (!unitOccupancyVerified(record)) return zh ? "占用待核实" : "Occupation à vérifier";
   return zh ? "暂无在租或日租入住记录" : "Aucun bail actif ni séjour en cours";
 }
 export function unitNeedsVerification(record: UnitWorkbenchPositionRecord): boolean {
   return (
+    (record.unit.status === "leased" &&
+      !record.position?.lease_occupied &&
+      !record.position?.daily_occupied) ||
     !unitOccupancyVerified(record) ||
     !record.unit.construction_status ||
     record.unit.construction_status === "unverified"
@@ -174,10 +182,28 @@ export function matchesUnitWorkbenchFilter(
   if (!position) return false;
   if (filter === "occupied") return position.daily_occupied || position.lease_occupied;
   if (filter === "unoccupied")
-    return unitOccupancyVerified(record) && !position.daily_occupied && !position.lease_occupied;
+    return (
+      record.unit.status !== "leased" &&
+      unitOccupancyVerified(record) &&
+      !position.daily_occupied &&
+      !position.lease_occupied
+    );
   if (filter === "sold") return position.ownership === "sold";
   if (filter === "cleaning") return position.cleaning_pending;
   return position.operational_condition === filter;
+}
+export function unitMissingBusinessText(
+  record: UnitWorkbenchPositionRecord,
+  locale: Locale,
+): string {
+  const zh = locale === "zh";
+  if (record.position?.ownership === "sold" || record.unit.status === "sold")
+    return zh ? "已售，买方及合同资料待补" : "Vendu ; acquéreur et contrat à compléter";
+  if (record.unit.status === "leased")
+    return zh
+      ? "已登记出租，租约及租客资料待核实"
+      : "Location enregistrée ; bail et locataire à vérifier";
+  return zh ? "尚未关联买方或租客" : "Aucun acquéreur ou locataire associé";
 }
 export function constructionLabel(value: string | undefined, locale: Locale): string {
   const labels: Record<string, [string, string]> = {
