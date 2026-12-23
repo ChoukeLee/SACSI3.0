@@ -64,6 +64,9 @@ begin
  end if;
  update public.payments set unit_id=u.id,notes=concat_ws(E'\n',nullif(notes,''),'【房源关联已完成】'||b.display_name||' '||u.unit_no||'；'||note||'；请求'||p_request_id) where id=p.id;
  update public.ledger_entries set building_id=b.id,unit_id=u.id,description=concat_ws(E'\n',nullif(description,''),'【房源关联已完成】'||b.display_name||' '||u.unit_no||'；请求'||p_request_id) where id=l.id;
+ if (select to_jsonb(live)-array['unit_id','notes'] from public.payments live where id=p.id) is distinct from (to_jsonb(p)-array['unit_id','notes'])
+  or (select to_jsonb(live)-array['unit_id','building_id','description'] from public.ledger_entries live where id=l.id) is distinct from (to_jsonb(l)-array['unit_id','building_id','description'])
+ then raise exception 'propertyReceiptUnexpectedFinancialChange'; end if;
  result:=jsonb_build_object('status','completed','requestId',p_request_id,'actorId',actor,'paymentId',p.id,'ledgerId',l.id,'buildingId',b.id,'unitId',u.id,'amountXof',p.amount,'cashAddedXof',0,'occupancyVerified',false,'idempotent',false);
  insert into public.audit_logs(actor_id,actor_email,actor_role,action,entity_type,entity_id,before_data,after_data,metadata)
  values(actor,auth.jwt()->>'email',public.current_user_role(),'link_property_receipt','payment',p.id,before_state,

@@ -112,6 +112,17 @@ begin
  update public.lease_contracts set status='terminated',source_reference=concat_ws(E'\n',nullif(source_reference,''),note||'；仅业务分类更正，非真实退房或退款。'),updated_at=clock_timestamp() where id=c.id;
  update public.unit_business_flags set is_enabled=true where unit_id=u.id and business_type='daily_rental';
  update public.units set status=case when status='sold' then status else 'daily_occupied'::public.unit_status end,updated_at=clock_timestamp() where id=u.id;
+ -- Any unexpected trigger-side change must roll back the entire conversion.
+ if exists(select from jsonb_array_elements(before_state->'state'->'payments') old_p
+  left join public.payments live on live.id=(old_p->>'id')::uuid
+  where (old_p->>'id')::uuid=any(rent_ids)
+   and (live.id is null or (to_jsonb(live)-array['source_type','source_id','notes']) is distinct from
+    (old_p-array['source_type','source_id','notes']) or live.source_type<>'daily_booking' or live.source_id<>b_id))
+  or exists(select from jsonb_array_elements(before_state->'state'->'payments') old_p
+   left join public.payments live on live.id=(old_p->>'id')::uuid
+   where not((old_p->>'id')::uuid=any(rent_ids)) and to_jsonb(live) is distinct from old_p)
+  or (select count(*) from public.payments where unit_id=u.id)<>jsonb_array_length(before_state->'state'->'payments')
+ then raise exception 'rentalConversionUnexpectedPaymentChange'; end if;
  result:=jsonb_build_object('status','completed','requestId',p_request_id,'kind','lease_to_daily','actorId',actor,'unitId',u.id,
  'oldLeaseId',c.id,'bookingId',b_id,'receivableId',r_id,'reclassifiedPaymentIds',to_jsonb(rent_ids),'rentXof',rent_total,
  'depositXof',deposit_total,'cashAddedXof',0,'refundXof',0,'handlerPending',true,'idempotent',false);

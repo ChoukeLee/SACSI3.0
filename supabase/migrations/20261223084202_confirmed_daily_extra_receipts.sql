@@ -96,6 +96,9 @@ begin
  insert into public.ledger_entries(building_id,unit_id,payment_id,entry_date,direction,category,amount_xof,currency,description)
  values(u.building_id,b.unit_id,pid,cash_day,'liability_in','daily_credit',amount_in,'XOF',note) returning id into lid;
  update public.daily_bookings set notes=concat_ws(E'\n',nullif(notes,''),note),updated_at=clock_timestamp() where id=b.id;
+ if not exists(select from public.payments where id=pid and amount=amount_in and recorded_by=actor and source_type='daily_payment_pending' and source_id=b.id)
+  or not exists(select from public.ledger_entries where id=lid and payment_id=pid and amount_xof=amount_in and direction='liability_in' and category='daily_credit')
+ then raise exception 'dailyUnallocatedVerificationFailed'; end if;
  result:=jsonb_build_object('status','completed','requestId',p_request_id,'actorId',actor,'bookingId',b.id,
   'paymentId',pid,'ledgerId',lid,'amountXof',amount_in,'paymentDate',cash_day,
   'roomChargeXof',b.final_amount_xof,'roomPaymentsXof',paid,'cumulativeActualReceivedXof',paid+amount_in+

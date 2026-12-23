@@ -243,6 +243,19 @@ it("converts paid two-month rent to daily management, preserves original cash ID
       reason:
         "Synthetic user confirmed only two months, daily management at the existing monthly price.",
     };
+  await owner();
+  await db.query(`create function public.synthetic_conversion_reference() returns trigger language plpgsql as $$ begin if new.source_type='daily_booking' then new.receipt_no:='rewritten-'||new.id; end if; return new; end $$;
+    create trigger zz_synthetic_conversion_reference before update of source_type on public.payments for each row execute function public.synthetic_conversion_reference()`);
+  await login(f.actor);
+  await expect(
+    db.query("select convert_lease_to_daily_rpc($1,$2,$3)", [f.unit, v, id]),
+  ).rejects.toThrow(/UnexpectedPaymentChange/);
+  expect(await review(f.unit)).toEqual(before);
+  await owner();
+  await db.query(
+    "drop trigger zz_synthetic_conversion_reference on public.payments;drop function public.synthetic_conversion_reference()",
+  );
+  await login(f.actor);
   const r = (await db.query("select convert_lease_to_daily_rpc($1,$2,$3) v", [f.unit, v, id]))
     .rows[0].v;
   expect(r).toMatchObject({
