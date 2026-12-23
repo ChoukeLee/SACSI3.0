@@ -61,7 +61,10 @@ export function BookingDetailSummary({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="truncate text-base font-semibold text-foreground">
-              {bookingCustomer?.name ?? booking.customer_id.slice(0, 8)}
+              {bookingCustomer?.name ??
+                booking.guest_name ??
+                booking.customer_id?.slice(0, 8) ??
+                (locale === "fr" ? "Responsable à compléter" : "经办待补")}
             </p>
             {bookingCustomer?.phone && (
               <p className="mt-0.5 text-xs text-muted-foreground">{bookingCustomer.phone}</p>

@@ -67,6 +67,7 @@ function minorUnits(value: number) {
 const inPeriod = (date: string, from: string, to: string) => date >= from && date <= to;
 const receiptSources = new Set([
   "manual",
+  "daily_payment_pending",
   "daily_booking",
   "lease_rent",
   "lease_contract",
@@ -96,6 +97,7 @@ const recognizedPayment = (payment: PaymentRow) =>
 // source contradicts its journal side, keep the entire receipt for review.
 function requiredDirection(source: string) {
   switch (source) {
+    case "daily_payment_pending":
     case "lease_deposit":
       return "liability_in";
     case "lease_deposit_refund":
@@ -250,6 +252,13 @@ export function buildFinanceActualCash({
             (row) =>
               row.category !== "daily_rental" || row.direction !== (refund ? "expense" : "income"),
           ))) ||
+      (payment.source_type === "daily_payment_pending" &&
+        (payment.request_kind !== "daily_unallocated_receipt" ||
+          payment.currency !== "XOF" ||
+          !Number.isSafeInteger(amount) ||
+          linked.length !== 1 ||
+          linked[0].category !== "daily_credit" ||
+          linked[0].direction !== "liability_in")) ||
       reversed.has(payment.id) ||
       payment.request_kind?.includes("reversal") ||
       !recognizedPayment(payment) ||

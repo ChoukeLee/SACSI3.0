@@ -417,6 +417,22 @@
     {
       "file": "20261222181057_bound_reconciliation_checks.sql",
       "sha256": "7d997ec3aae16f4a66711f4f36b24377709bdfb423004a717a512bb92143c958"
+    },
+    {
+      "file": "20261223084202_confirmed_daily_extra_receipts.sql",
+      "sha256": "bdb1e078c1d3114b9e763a3f9c0df7405b04101ecdcf99d3c7b576cf30b1691b"
+    },
+    {
+      "file": "20261223084643_confirmed_rental_corrections.sql",
+      "sha256": "22263554cf165ac81ec9228f9cc6ff402dc2a0bcdf4b1ccb3427a6d291cee971"
+    },
+    {
+      "file": "20261223084936_lease_to_daily_classification.sql",
+      "sha256": "70417dfc1cf37460b00352a0f3d9d868d7c58517c0aa4565345deeef56bcbb1e"
+    },
+    {
+      "file": "20261223085158_property_receipt_asset_link.sql",
+      "sha256": "106391d79dc496f613728bd2f365c86ab3398378019daa39b15769d19fd75b30"
     }
   ],
   "excluded": [

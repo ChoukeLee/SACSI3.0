@@ -11,6 +11,9 @@ const BUSINESS_LABELS: Record<string, Labels> = {
   furniture_income: { zh: "家具费收入", fr: "Revenu mobilier" },
   deposit_refund: { zh: "押金退还", fr: "Remboursement du dépôt" },
   daily_booking: { zh: "日租房费", fr: "Location journalière" },
+  daily_credit: { zh: "日租留存余额", fr: "Solde client à affecter" },
+  daily_payment_pending: { zh: "日租待分配实收", fr: "Encaissement journalier à affecter" },
+  daily_credit_transfer: { zh: "日租余额结转（非现金）", fr: "Transfert de solde sans espèces" },
   daily_rental: { zh: "日租收入", fr: "Revenu journalier" },
   lease_contract: { zh: "长租租金", fr: "Loyer longue durée" },
   lease_rent: { zh: "长租租金", fr: "Loyer longue durée" },
@@ -160,6 +163,7 @@ export function statusDisplayLabel(status: string | null | undefined, locale: Lo
 
 export function isNonCashLedgerCategory(category: unknown) {
   return (
+    category === "daily_credit_transfer" ||
     category === "sale_internal_offset" ||
     category === "lease_internal_offset" ||
     category === "lease_duplicate_void"

@@ -343,3 +343,39 @@ describe("actual cash proof and identity", () => {
     },
   );
 });
+
+it("shows confirmed extra daily receipts as customer-held cash, never as rental income", () => {
+  const extra = {
+    ...payment,
+    source_type: "daily_payment_pending",
+    request_kind: "daily_unallocated_receipt",
+    amount: 80000,
+  };
+  const entry = {
+    ...ledger[0],
+    direction: "liability_in",
+    category: "daily_credit",
+    amount_xof: 80000,
+  };
+  const result = buildFinanceActualCash({ ...scope, payments: [extra], ledger: [entry] });
+  expect(result).toMatchObject({
+    incomeXof: 0,
+    rentIncomeXof: 0,
+    depositInXof: 80000,
+    unverifiedLedgerCount: 0,
+  });
+  expect(result.rows).toHaveLength(1);
+  for (const patch of [{ request_kind: null }, { source_type: "unknown" }]) {
+    expect(
+      buildFinanceActualCash({ ...scope, payments: [{ ...extra, ...patch }], ledger: [entry] })
+        .unverifiedLedgerCount,
+    ).toBe(1);
+  }
+  expect(
+    buildFinanceActualCash({
+      ...scope,
+      payments: [extra],
+      ledger: [{ ...entry, direction: "income" }],
+    }).unverifiedLedgerCount,
+  ).toBe(1);
+});

@@ -33,7 +33,7 @@ export interface DailyBookingFinanceState {
 export interface DailyBookingForFinance {
   id: string;
   unit_id: string;
-  customer_id: string;
+  customer_id: string | null;
   check_in: string;
   check_out: string | null;
   checkout_mode: "fixed" | "open" | null;

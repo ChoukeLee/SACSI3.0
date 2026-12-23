@@ -130,8 +130,9 @@ export interface DailyBookingRow {
   id: string;
   unit_id: string;
   /** Legacy compatibility identity; use booking_agent_id for new workflows. */
-  customer_id: string;
-  booking_agent_id?: string;
+  customer_id: string | null;
+  booking_agent_id?: string | null;
+  booking_agent_pending?: boolean;
   guest_customer_id?: string | null;
   guest_name?: string | null;
   check_in: string;

@@ -122,7 +122,7 @@ export function buildDailyTasks(
       id: `${kind}:${id}`,
       unit,
       booking,
-      customer: customers.get(booking.booking_agent_id ?? booking.customer_id) ?? null,
+      customer: customers.get(booking.booking_agent_id ?? booking.customer_id ?? "") ?? null,
       kind,
     });
   };
@@ -182,7 +182,7 @@ export function buildDailyTasks(
         unit,
         booking,
         customer: booking
-          ? (customers.get(booking.booking_agent_id ?? booking.customer_id) ?? null)
+          ? (customers.get(booking.booking_agent_id ?? booking.customer_id ?? "") ?? null)
           : null,
         kind: "cleaning",
       });
