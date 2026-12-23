@@ -15,6 +15,7 @@ import { conditionLabel } from "./operational-position";
 import {
   unitNeedsVerification,
   unitOccupancyText,
+  unitMissingBusinessText,
   type UnitWorkbenchRecord,
 } from "./unit-workbench-model";
 import styles from "./unit-workbench.module.css";
@@ -460,7 +461,11 @@ function UnitCardBusiness({ record, locale }: { record: UnitWorkbenchRecord; loc
       ))}
       {!summary.sales.length && !summary.leases.length && !summary.daily.length ? (
         <span className={styles.businessUnavailable}>
-          {zh ? "尚未关联买方或租客" : "Aucun acquéreur ou locataire associé"}
+          {unitMissingBusinessText(record, locale)}
+          {(record.unit.status === "leased" || record.position?.ownership === "sold") &&
+          record.unit.notes ? (
+            <span className={styles.cardReview}>{record.unit.notes.split(/\r?\n/)[0]}</span>
+          ) : null}
         </span>
       ) : null}
     </span>
@@ -539,6 +544,10 @@ export function UnitFloorIndex({
                           <small className={styles.rentedMark}>{zh ? "在租" : "Loué"}</small>
                         ) : position?.daily_occupied ? (
                           <small className={styles.rentedMark}>{zh ? "日租入住" : "Séjour"}</small>
+                        ) : unit.status === "leased" ? (
+                          <small className={styles.rentedMark}>
+                            {zh ? "出租登记待核" : "Location à vérifier"}
+                          </small>
                         ) : null}
                       </span>
                     </span>

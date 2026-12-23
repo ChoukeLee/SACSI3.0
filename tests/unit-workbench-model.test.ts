@@ -5,6 +5,8 @@ import {
   matchesUnitWorkbenchFilter,
   parseUnitWorkbenchQuery,
   unitNeedsVerification,
+  unitOccupancyText,
+  unitMissingBusinessText,
   unitWorkbenchHref,
   type UnitWorkbenchPositionRecord,
 } from "@/features/units/unit-workbench-model";
@@ -29,6 +31,29 @@ const record = (
 });
 
 describe("asset workbench query and independent state dimensions", () => {
+  it("keeps a registered lease with missing contract details out of the unoccupied filter", () => {
+    const value = record({
+      unit: { status: "leased", occupancy_verified: true, construction_status: "operational" },
+      position: {
+        ...record().position!,
+        ownership: "unspecified",
+        lease_occupied: false,
+        cleaning_pending: false,
+      },
+    });
+    expect(matchesUnitWorkbenchFilter(value, "unoccupied")).toBe(false);
+    expect(matchesUnitWorkbenchFilter(value, "attention")).toBe(true);
+    expect(unitOccupancyText(value, "zh")).toBe("已登记出租 · 当前租约待核实");
+    expect(unitMissingBusinessText(value, "fr")).toContain("Location enregistrée");
+  });
+  it("shows a registered sale without inventing a buyer or a lease", () => {
+    const value = record({
+      unit: { status: "sold", occupancy_verified: true, construction_status: "operational" },
+      position: { ...record().position!, lease_occupied: false, cleaning_pending: false },
+    });
+    expect(unitOccupancyText(value, "zh")).toBe("已售 · 暂无租住记录");
+    expect(unitMissingBusinessText(value, "zh")).toBe("已售，买方及合同资料待补");
+  });
   it("does not truncate an invalid UUID plus suffix into another valid target", () => {
     expect(parseUnitWorkbenchQuery({ unit: `${id}suffix` }).unit).toBe("");
     expect(parseUnitWorkbenchQuery({ unit: `${id}/other` }).unit).toBe("");

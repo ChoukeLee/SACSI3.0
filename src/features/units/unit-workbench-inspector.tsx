@@ -24,6 +24,7 @@ import {
   constructionLabel,
   unitNeedsVerification,
   unitOccupancyText,
+  unitMissingBusinessText,
   type UnitWorkbenchBuilding,
   type UnitWorkbenchRecord,
 } from "./unit-workbench-model";
@@ -766,9 +767,7 @@ function UnitCustomerOverview({
             ? zh
               ? "暂无可展示的租售收付款记录。"
               : "Aucun paiement locatif ou de vente à présenter."
-            : zh
-              ? "尚未关联买方或租客，未推定任何收款。"
-              : "Aucun acquéreur ou locataire associé ; aucun encaissement présumé."}
+            : unitMissingBusinessText(record, locale)}
         </p>
       ) : null}
     </div>
