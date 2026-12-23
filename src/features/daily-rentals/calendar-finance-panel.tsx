@@ -279,7 +279,7 @@ export function CalendarFinancePanel({
                           })
                           .map((b) => {
                             const u = allUnitById.get(b.unit_id);
-                            const c = customerMap.get(b.customer_id);
+                            const c = customerMap.get(b.customer_id ?? "");
                             const billing = calculateBilling(b, todayStr);
                             return (
                               <tr key={b.id} className="hover:bg-muted/50">
@@ -388,7 +388,7 @@ export function CalendarFinancePanel({
                           })
                           .map((b) => {
                             const u = allUnitById.get(b.unit_id);
-                            const c = customerMap.get(b.customer_id);
+                            const c = customerMap.get(b.customer_id ?? "");
                             const billing = calculateBilling(b, todayStr);
                             return (
                               <tr key={b.id} className="hover:bg-muted/50">

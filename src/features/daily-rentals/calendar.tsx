@@ -1049,7 +1049,7 @@ export function DailyCalendar({
                             todayStr={todayStr}
                             booking={booking}
                             customer={
-                              booking ? (customerMap.get(booking.customer_id) ?? null) : null
+                              booking ? (customerMap.get(booking.customer_id ?? "") ?? null) : null
                             }
                             hasCleaning={hasCleaning}
                             isMaintenance={isMaintenance}
