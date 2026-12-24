@@ -43,7 +43,7 @@ describe("core page performance architecture", () => {
     expect(calendar).toContain("const windowUnavailable = windowPending || windowError");
     expect(calendar).toMatch(/<BookingPanel[\s\S]*?suspended=\{windowUnavailable\}/);
     expect(read("src/features/daily-rentals/booking-panel.tsx")).toMatch(
-      /<fieldset[^>]*disabled=\{suspended\}[^>]*hidden=\{suspended\}/,
+      /<fieldset[^>]*disabled=\{suspended \|\| stalePage\}[^>]*hidden=\{suspended\}/,
     );
     expect(loader).toContain("readCalendarWindow");
     const windowRead = read("supabase/migrations/20261015212832_daily_calendar_window_reads.sql");

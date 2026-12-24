@@ -38,6 +38,8 @@ import { BookingDetailSummary } from "./booking-detail-summary";
 import { BookingCheckoutCorrection } from "./booking-checkout-correction";
 import { BookingInHouseActions } from "./booking-in-house-actions";
 import { useCheckoutChange } from "./use-checkout-change";
+import { isStaleServerAction } from "@/lib/stale-server-action";
+import { StaleActionRecovery } from "@/components/stale-action-recovery";
 
 export function BookingPanel({
   suspended = false,
@@ -152,9 +154,11 @@ export function BookingPanel({
 
   const toN = (s: string) => parseInt(s, 10) || 0;
 
-  const formatError = (message?: string | null) => formatDailyRentalError(message, locale);
+  const stalePage = isStaleServerAction(actionError);
+  const formatError = (message?: string | null) =>
+    isStaleServerAction(message) ? message! : formatDailyRentalError(message, locale);
   const runPanelAction: RunPanelAction = async (action, options = {}) => {
-    if (suspended || saving) return;
+    if (suspended || saving || stalePage) return;
     setSaving(true);
     setActionError("");
     try {
@@ -261,7 +265,7 @@ export function BookingPanel({
   };
 
   const handleReversePayment = async () => {
-    if (suspended || !deleteTarget || !reversalReason.trim()) return;
+    if (suspended || stalePage || !deleteTarget || !reversalReason.trim()) return;
     setSaving(true);
     setActionError("");
     try {
@@ -324,17 +328,21 @@ export function BookingPanel({
             )}
           </div>
         )}
-        <fieldset className="min-w-0 space-y-4" disabled={suspended} hidden={suspended}>
-          {actionError && (
-            <div
-              ref={actionFeedback}
-              tabIndex={-1}
-              role="alert"
-              className="rounded-lg border border-accentRed-200 bg-accentRed-50 p-3 text-sm text-accentRed-700"
-            >
-              {actionError}
-            </div>
-          )}
+        {actionError && !suspended && (
+          <div
+            ref={actionFeedback}
+            tabIndex={-1}
+            role="alert"
+            className="rounded-lg border border-accentRed-200 bg-accentRed-50 p-3 text-sm text-accentRed-700"
+          >
+            {stalePage ? <StaleActionRecovery locale={locale} /> : actionError}
+          </div>
+        )}
+        <fieldset
+          className="min-w-0 space-y-4"
+          disabled={suspended || stalePage}
+          hidden={suspended}
+        >
           {!readOnly && booking && (
             <PendingDailyPayment
               pending={pending}
