@@ -40,6 +40,7 @@ import { conditionLabel } from "./operational-position";
 import type { ContractStatus, UnitKind } from "@/types/domain";
 import type { UnitProfileData } from "./unit-profile-service";
 import styles from "./unit-profile.module.css";
+import { UnitNotesEditor } from "./unit-notes-editor";
 
 type Tab = "overview" | "daily" | "contracts" | "finance" | "audit";
 type BadgeTone = React.ComponentProps<typeof Badge>["variant"];
@@ -49,13 +50,20 @@ type UnitProfileProps = {
   locale: Locale;
   returnTo?: string;
   canEditDailyNotes?: boolean;
+  canEditUnitNotes?: boolean;
 };
 
 export function UnitProfileView(props: UnitProfileProps) {
   return <UnitProfile key={props.data.unit.id} {...props} />;
 }
 
-function UnitProfile({ data, locale, returnTo, canEditDailyNotes = false }: UnitProfileProps) {
+function UnitProfile({
+  data,
+  locale,
+  returnTo,
+  canEditDailyNotes = false,
+  canEditUnitNotes = false,
+}: UnitProfileProps) {
   const [tab, setTab] = useState<Tab>("overview");
   const zh = locale === "zh";
   const unit = data.unit;
@@ -331,11 +339,9 @@ function UnitProfile({ data, locale, returnTo, canEditDailyNotes = false }: Unit
                     label={zh ? "面积" : "Surface"}
                     value={unit.area_sqm != null ? `${Number(unit.area_sqm).toFixed(2)} m²` : "-"}
                   />
-                  {unit.notes && (
-                    <div className="sm:col-span-2">
-                      <InfoRow label={zh ? "备注" : "Notes"} value={unit.notes} />
-                    </div>
-                  )}
+                  <div className="sm:col-span-2">
+                    <UnitNotesEditor unit={unit} locale={locale} readOnly={!canEditUnitNotes} />
+                  </div>
                 </div>
               </section>
             </div>

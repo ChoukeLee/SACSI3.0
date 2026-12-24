@@ -1,5 +1,7 @@
 "use client";
 
+import { UnitNotesEditor } from "./unit-notes-editor";
+
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, ChevronDown } from "lucide-react";
@@ -273,8 +275,7 @@ export function UnitDetailPanel({
         </div>
 
         <div>
-          <h4 className="text-xs font-semibold text-muted-foreground">{t.detail.notes}</h4>
-          <p className="mt-1.5 text-sm leading-relaxed">{unit.notes ?? t.detail.noNotes}</p>
+          <UnitNotesEditor unit={unit} locale={locale} readOnly={!canEdit} />
         </div>
 
         {canEdit && (

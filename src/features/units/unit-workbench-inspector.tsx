@@ -30,6 +30,7 @@ import {
 } from "./unit-workbench-model";
 import { UnitBusinessRelations, UnitStatusHistory } from "./unit-workbench-related";
 import styles from "./unit-workbench.module.css";
+import { UnitNotesEditor } from "./unit-notes-editor";
 
 export function UnitWorkbenchInspector({
   record,
@@ -97,6 +98,9 @@ export function UnitWorkbenchInspector({
         </header>
       ) : null}
       <div className={styles.detailBody}>
+        <section className={styles.detailSection}>
+          <UnitNotesEditor unit={unit} locale={locale} readOnly={!canEdit} />
+        </section>
         <RecordDetailTabs
           id={tabsId}
           label={zh ? "房间详情" : "Détail de l’actif"}
@@ -329,12 +333,6 @@ function UnitAssetDetails({
           </p>
         ) : null}
       </section>
-      {unit.notes ? (
-        <section className={styles.detailSection}>
-          <h3>{zh ? "资产备注" : "Notes"}</h3>
-          <p className={styles.note}>{unit.notes}</p>
-        </section>
-      ) : null}
     </>
   );
 }
