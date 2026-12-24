@@ -23,6 +23,7 @@ export default async function FrenchUnitProfilePage({
     <UnitProfileView
       data={profile}
       locale="fr"
+      canEditUnitNotes={hasPermission(user, "units:write")}
       canEditDailyNotes={hasPermission(user, "daily_rentals:write")}
       returnTo={typeof query?.returnTo === "string" ? query.returnTo : undefined}
     />

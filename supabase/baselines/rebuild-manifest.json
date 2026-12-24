@@ -433,6 +433,10 @@
     {
       "file": "20261223085158_property_receipt_asset_link.sql",
       "sha256": "c5f937beee26ebfec681eed15d308e27d9fc19e29fce8a4218b40ec287487f83"
+    },
+    {
+      "file": "20261224134050_editable_unit_notes.sql",
+      "sha256": "e381a0c3999aa26ea6e33bbb8fce84e6f482e0536eee1ce09e80ea2487bb5b33"
     }
   ],
   "excluded": [
