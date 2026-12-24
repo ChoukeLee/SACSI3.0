@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { IDBFactory } from "fake-indexeddb";
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
@@ -6,6 +7,10 @@ import {
   readPending,
   submitDailyPayment,
 } from "@/features/daily-rentals/daily-payment-request";
+import {
+  reserveDailyPaymentIdentity,
+  releaseDailyPaymentIdentity,
+} from "@/features/daily-rentals/daily-payment-identity-store";
 import { recordSupplementaryPayment, verifyDailyPayment } from "@/features/daily-rentals/actions";
 
 const { rpc, role } = vi.hoisted(() => ({ rpc: vi.fn(), role: vi.fn() }));
@@ -68,6 +73,7 @@ function verified(requestId: string) {
 const writes = () => rpc.mock.calls.filter(([name]) => name === "daily_record_payment_rpc");
 beforeEach(() => {
   vi.stubGlobal("crypto", webcrypto);
+  vi.stubGlobal("indexedDB", new IDBFactory());
   vi.stubGlobal("navigator", { locks: { request: lock } });
   lock.mockReset().mockImplementation((_key, _options, fn) => fn({}));
   role.mockReset().mockResolvedValue({ id: scope.viewerId, role: "front_desk" });
@@ -177,6 +183,137 @@ it("fails closed on invalid storage, changed actor, fractional amounts, or unsup
   role.mockResolvedValue({ id: "other" });
   expect(await send()).toMatchObject({ success: false, error: "dailySessionChanged" });
   vi.stubGlobal("navigator", {});
+  vi.stubGlobal("indexedDB", undefined);
   expect(await send()).toMatchObject({ success: false, error: "dailyPaymentStorageUnavailable" });
   expect(writes()).toHaveLength(0);
+});
+
+it("records and verifies a payment when Web Locks is unavailable", async () => {
+  vi.stubGlobal("navigator", {});
+  expect(await send()).toMatchObject({ success: true });
+  expect(writes()).toHaveLength(1);
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(await send()).toMatchObject({ success: true });
+  expect(writes()).toHaveLength(2);
+  expect(writes()[0][1].p_request_id).not.toEqual(writes()[1][1].p_request_id);
+});
+
+it("keeps one request across concurrent submissions without Web Locks", async () => {
+  vi.stubGlobal("navigator", {});
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  rpc.mockImplementation(async (name, params) => {
+    if (name === "verify_operator_daily_payment") return verified(params.p_request_id);
+    await gate;
+    confirmations.set(params.p_request_id, payment);
+    return { data: { booking: { id: scope.bookingId } } };
+  });
+  const a = send();
+  const b = send();
+  await vi.waitFor(() => expect(writes().length).toBeGreaterThan(0));
+  release();
+  await Promise.all([a, b]);
+  expect(new Set(writes().map(([, args]) => args.p_request_id)).size).toBe(1);
+  expect(confirmations.size).toBe(1);
+});
+
+it("recovers a lost reply without Web Locks and refuses different financial values", async () => {
+  vi.stubGlobal("navigator", {});
+  rpc.mockImplementationOnce(async (_name, params) => {
+    confirmations.set(params.p_request_id, payment);
+    throw Error("lost reply");
+  });
+  expect(await send()).toMatchObject({ success: false });
+  const original = readPending(localStorage, key);
+  expect(await send({ ...payment, amount: 99 })).toMatchObject({ error: "dailyPaymentRecovered" });
+  expect(readPending(localStorage, key)).toEqual(original);
+  expect(await send(null)).toMatchObject({ success: true });
+  expect(writes()).toHaveLength(1);
+});
+
+it("recovers the original reservation even if the tab closes before the local mirror is written", async () => {
+  vi.stubGlobal("navigator", {});
+  const set = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+    throw Error("mirror blocked");
+  });
+  expect(await send()).toMatchObject({ success: false });
+  expect(writes()).toHaveLength(0);
+  set.mockRestore();
+  expect(await send()).toMatchObject({ success: true });
+  expect(writes()).toHaveLength(1);
+});
+
+it("restores a missing local mirror and reuses the same identity when Web Locks becomes available", async () => {
+  vi.stubGlobal("navigator", {});
+  rpc.mockImplementationOnce(async (_name, params) => {
+    confirmations.set(params.p_request_id, payment);
+    throw Error("reply lost before reload");
+  });
+  await send();
+  const original = readPending(localStorage, key)!;
+  localStorage.removeItem(key); // Simulate a lost mirror; keep the canonical IndexedDB record.
+  vi.stubGlobal("navigator", { locks: { request: lock } });
+  expect(await send()).toMatchObject({ success: true });
+  expect(writes()).toHaveLength(1);
+  expect(writes()[0][1].p_request_id).toBe(original.requestId);
+});
+
+it("atomically reserves the same request for independent tabs and never releases a contended rejection", async () => {
+  const candidates = [0, 1].map((n) => ({
+    requestId: crypto.randomUUID(),
+    fingerprint: String(n).repeat(64),
+    paymentDate: payment.paymentDate,
+  }));
+  const reserve = (candidate: (typeof candidates)[number]) =>
+    reserveDailyPaymentIdentity(
+      key,
+      candidate,
+      () => readPending(localStorage, key),
+      (value) => localStorage.setItem(key, JSON.stringify(value)),
+    );
+  const results = await Promise.all(candidates.map(reserve));
+  expect(results.filter((r) => r.created)).toHaveLength(1);
+  expect(results[0].identity).toEqual(results[1].identity);
+  const original = results[0].identity;
+  const release = () => {
+    localStorage.removeItem(key);
+    return true;
+  };
+  expect(await releaseDailyPaymentIdentity(key, original.requestId, release, false)).toBe(false);
+  expect(readPending(localStorage, key)).toEqual(original);
+  expect(await releaseDailyPaymentIdentity(key, original.requestId, release, true)).toBe(true);
+});
+
+it("refuses a mismatched local mirror without changing its identity or posting money", async () => {
+  const original = {
+    requestId: crypto.randomUUID(),
+    fingerprint: "0".repeat(64),
+    paymentDate: payment.paymentDate,
+  };
+  await reserveDailyPaymentIdentity(
+    key,
+    original,
+    () => null,
+    () => {},
+  );
+  const different = { ...original, requestId: crypto.randomUUID() };
+  localStorage.setItem(key, JSON.stringify(different));
+  expect(await send()).toMatchObject({ success: false, error: "dailyPaymentStorageUnavailable" });
+  expect(readPending(localStorage, key)).toEqual(different);
+  expect(writes()).toHaveLength(0);
+});
+
+it("supports secure browsers with neither Web Locks nor randomUUID", async () => {
+  vi.stubGlobal("navigator", {});
+  vi.stubGlobal("crypto", {
+    subtle: webcrypto.subtle,
+    getRandomValues: webcrypto.getRandomValues.bind(webcrypto),
+  });
+  expect(await send()).toMatchObject({ success: true });
+  expect(writes()).toHaveLength(1);
+  expect(writes()[0][1].p_request_id).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
 });
