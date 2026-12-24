@@ -238,3 +238,25 @@ it("keeps the mobile confirmation open and shows the service failure", async () 
   expect(onClose).not.toHaveBeenCalled();
   expect(refresh).not.toHaveBeenCalled();
 });
+
+it.each(["rejected", "returned"])(
+  "offers document recovery without replaying a stale desktop action (%s)",
+  async (mode) => {
+    const message = 'Server Action "old-action-id" was not found on the server.';
+    if (mode === "rejected") cancelBooking.mockRejectedValueOnce(new Error(message));
+    else cancelBooking.mockResolvedValueOnce({ success: false, error: message });
+    await renderDesktop();
+    await click("取消预订");
+    await click("确认取消预订");
+
+    const alert = document.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain("重新加载最新版");
+    expect(alert?.textContent).not.toContain("old-action-id");
+    expect(document.activeElement).toBe(alert);
+    expect(buttons("重新加载最新版")[0].matches(":disabled")).toBe(false);
+    expect(document.querySelector("fieldset")?.disabled).toBe(true);
+    expect(cancelBooking).toHaveBeenCalledTimes(1);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  },
+);

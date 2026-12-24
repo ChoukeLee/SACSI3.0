@@ -3,6 +3,12 @@ import { withSentryConfig } from "@sentry/nextjs";
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Keep action requests and assets associated with their originating deployment.
+  deploymentId:
+    process.env.NEXT_DEPLOYMENT_ID ||
+    process.env.VERCEL_DEPLOYMENT_ID ||
+    process.env.VERCEL_GIT_COMMIT_SHA ||
+    undefined,
   /* PERF: compress responses */
   compress: true,
   /* PERF: no sourcemaps in production (smaller bundle) */
