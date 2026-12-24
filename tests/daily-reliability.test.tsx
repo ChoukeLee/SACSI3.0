@@ -260,3 +260,33 @@ it("anchors the calendar to the Abidjan business day even when another time zone
   expect(toDateStr(start)).toBe("2026-12-22");
   expect(toDateStr(addDays(start, 1))).toBe("2026-12-23");
 });
+
+it("shows invalid payment feedback beside the form and focuses it without submitting", async () => {
+  const reservation = {
+    ...booking,
+    status: "confirmed" as const,
+    check_in: "2026-12-23",
+    check_out: "2026-12-24",
+  };
+  await act(async () =>
+    root.render(
+      <BookingPanel
+        booking={reservation}
+        units={[unit]}
+        unitId={unit.id}
+        customers={[]}
+        payments={[]}
+        cleaningTasks={[]}
+        locale="zh"
+        onClose={mocks.onClose}
+        onChanged={vi.fn()}
+      />,
+    ),
+  );
+  await enter('input[type="number"]', "21000.5");
+  await click("登记收款，暂不入住");
+  expect(mocks.payment).not.toHaveBeenCalled();
+  const alert = document.querySelector('[role="alert"]');
+  expect(alert?.textContent).toContain("请输入正整数金额");
+  expect(document.activeElement).toBe(alert);
+});

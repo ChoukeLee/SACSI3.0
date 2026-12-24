@@ -78,6 +78,10 @@ export function BookingPanel({
   const [suppAmount, setSuppAmount] = useState("");
   const [suppPaymentDate, setSuppPaymentDate] = useState(() => businessDate());
   const [actionError, setActionError] = useState("");
+  const actionFeedback = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (actionError) actionFeedback.current?.focus();
+  }, [actionError]);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; amount: number } | null>(null);
   const [cancelBookingId, setCancelBookingId] = useState<string | null>(null);
   const cancelBookingButton = useRef<HTMLButtonElement>(null);
@@ -195,7 +199,14 @@ export function BookingPanel({
 
   const handleReservationPayment = async () => {
     const amount = Number(prepaidAmount);
-    if (amount <= 0 || amount > outstanding) return;
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      setActionError(formatError("invalidPaymentAmount"));
+      return;
+    }
+    if (amount > outstanding) {
+      setActionError(formatError("paymentExceedsOutstanding"));
+      return;
+    }
     await runPanelAction(async () => {
       const result = await recordSupplementaryPayment({
         amount,
@@ -208,7 +219,10 @@ export function BookingPanel({
 
   const handleSuppPayment = async () => {
     const amt = Number(suppAmount);
-    if (amt <= 0) return;
+    if (!Number.isSafeInteger(amt) || amt <= 0) {
+      setActionError(formatError("invalidPaymentAmount"));
+      return;
+    }
     await runPanelAction(
       () =>
         recordSupplementaryPayment({
@@ -311,6 +325,16 @@ export function BookingPanel({
           </div>
         )}
         <fieldset className="min-w-0 space-y-4" disabled={suspended} hidden={suspended}>
+          {actionError && (
+            <div
+              ref={actionFeedback}
+              tabIndex={-1}
+              role="alert"
+              className="rounded-lg border border-accentRed-200 bg-accentRed-50 p-3 text-sm text-accentRed-700"
+            >
+              {actionError}
+            </div>
+          )}
           {!readOnly && booking && (
             <PendingDailyPayment
               pending={pending}
@@ -759,11 +783,6 @@ export function BookingPanel({
                     )}
                   </div>
                 </section>
-              )}
-              {actionError && (
-                <p className="text-sm text-accentRed-600" role="alert">
-                  {actionError}
-                </p>
               )}
             </>
           )}
