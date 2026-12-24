@@ -45,6 +45,17 @@ const failure = (error: string) => ({ success: false, error });
 const unresolved = failure("dailyPaymentUnknown");
 const activeSubmissions = new Set<string>();
 
+// Older secure browser contexts provide Web Crypto before randomUUID/Web Locks.
+// Keep UUID v4 request IDs backed by the browser CSPRNG, never Math.random.
+function newRequestId(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 // A null input is strictly read-only. Retrying a payment requires an explicit
 // submission of the same values and uses the database's original request lock.
 export async function submitDailyPayment(
@@ -65,7 +76,7 @@ export async function submitDailyPayment(
         : reservation.identity
       : readPending(storage, key);
     if (pending === null && input === null) return failure("dailyPaymentRefresh");
-    const requestId = reservation?.identity.requestId ?? pending?.requestId ?? crypto.randomUUID();
+    const requestId = reservation?.identity.requestId ?? pending?.requestId ?? newRequestId();
     const identity = { ...scope, requestId };
     const releaseLocal = () => {
       if (readPending(storage, key)?.requestId !== requestId) return false;
@@ -123,7 +134,7 @@ export async function submitDailyPayment(
       const storage = window.localStorage;
       const local = readPending(storage, key);
       if (!local && !input) return failure("dailyPaymentRefresh");
-      const requestId = local?.requestId ?? crypto.randomUUID();
+      const requestId = local?.requestId ?? newRequestId();
       const candidate = local ?? {
         requestId,
         paymentDate: input!.paymentDate,

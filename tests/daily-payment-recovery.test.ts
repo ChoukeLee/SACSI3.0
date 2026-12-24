@@ -304,3 +304,16 @@ it("refuses a mismatched local mirror without changing its identity or posting m
   expect(readPending(localStorage, key)).toEqual(different);
   expect(writes()).toHaveLength(0);
 });
+
+it("supports secure browsers with neither Web Locks nor randomUUID", async () => {
+  vi.stubGlobal("navigator", {});
+  vi.stubGlobal("crypto", {
+    subtle: webcrypto.subtle,
+    getRandomValues: webcrypto.getRandomValues.bind(webcrypto),
+  });
+  expect(await send()).toMatchObject({ success: true });
+  expect(writes()).toHaveLength(1);
+  expect(writes()[0][1].p_request_id).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
+});
