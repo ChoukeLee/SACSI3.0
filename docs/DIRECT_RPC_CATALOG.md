@@ -38,6 +38,7 @@
 | 业务 | 入口和参数 | 授权与边界 |
 | --- | --- | --- |
 | 定位待收款 | `query_operator_collection(p_domain,p_target_id,p_building_code,p_unit_no)` | `daily`、`lease`、`sale` 分别需对应查询 L0，优先按已核实的目标 ID 查询 |
+| [已收租金核销月份更正](LEASE_RENT_RECEIPT_REALLOCATION.md) | `rental_correction_review_rpc` → `reallocate_lease_rent_receipts_rpc` → `rental_correction_status_rpc` | admin、correct_lease_payment L3；仅移动同约XOF原收款的完整核销，不新增现金或改原凭证 |
 | 按应收收款 | `lease_collection_rpc(p_input,p_request_id)` → `lease_collection_receipt_read_rpc(p_request_id)` | admin、finance。按原币 XOF、USD、CNY 及指定应收分配，不能混币、自动折算或自行推断覆盖期 |
 | 外币租金及明确缴至日 | `record_native_lease_rent_rpc(p_contract_id,p_payment_date,p_amount,p_currency,p_paid_through_date,p_payment_method,p_notes,p_external_receipt_no,p_request_id)` | admin、finance，限 USD、CNY。仅在缴至日期有明确依据且符合合同条件时使用 |
 | 缺月租金补建并收款 | `missing_rent_collection_review_v2_rpc(p_contract_id)` → `collect_missing_monthly_rent_v2_rpc(p_contract_id,p_input,p_request_id)` → `missing_rent_collection_status_v2_rpc(p_request_id)` | admin 和 `record_combined_lease_payment` L3、`record_lease_rent` L2。输入 `expectedToken,periodStart,periodEnd,amountXof,paymentDate,paymentMethod,reason,inputSource`，可带 `externalReceiptNo`。需已应用 [v2 迁移](../supabase/migrations/20261216171835_monthly_rent_rpc_v2.sql)，原请求号继续有效 |
