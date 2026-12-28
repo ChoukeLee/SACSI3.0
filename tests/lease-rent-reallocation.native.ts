@@ -38,12 +38,13 @@ it('rejects stale snapshots and a repeated fresh request without changing anythi
  const f=await seed(),v=await input(f);await expect(post(f,{...v,expectedToken:'0'.repeat(32)})).rejects.toThrow('SnapshotChanged');await post(f,v);const after=await review(f);await expect(post(f,{...v,expectedToken:after.token})).rejects.toThrow('Unavailable');expect(await review(f)).toEqual(after);
 });
 it('rejects overpayment, duplicates, cross-contract targets and mismatched receipt amounts atomically',async()=>{
- for(const kind of ['over','duplicate','missing','amount']){
+ for(const kind of ['over','duplicate','missing','amount','foreign']){
  const f=await seed(),v=await input(f),before=await review(f);
- if(kind==='over'){v.moves[0].toReceivableId=f.bills[1];v.moves[1].toReceivableId=f.bills[1];}
+ if(kind==='over'){v.moves[0].toReceivableId=f.bills[0];v.moves[1].toReceivableId=f.bills[0];}
  if(kind==='duplicate')v.moves[1]={...v.moves[0]};
  if(kind==='missing')v.moves[1].toReceivableId=randomUUID();
  if(kind==='amount')v.moves[1].amountXof=840000;
+ if(kind==='foreign'){const other=await seed();v.moves[0].toReceivableId=other.bills[0];await login(f.actor);}
  await expect(post(f,v)).rejects.toThrow();expect(await review(f)).toEqual(before);
  }
 });
@@ -55,4 +56,11 @@ it('rolls back allocation edits if the audit write fails',async()=>{
  const f=await seed(),v=await input(f),before=await review(f);await db.query('reset role');
  await db.query("create function public.reject_reallocation_audit_test() returns trigger language plpgsql as $$ begin if new.action='reallocate_lease_rent_receipts' then raise exception 'syntheticAuditFailure'; end if; return new; end $$; create trigger reject_reallocation_audit_test before insert on audit_logs for each row execute function public.reject_reallocation_audit_test()");
  try{await login(f.actor);await expect(post(f,v)).rejects.toThrow('syntheticAuditFailure');expect(await review(f)).toEqual(before);}finally{await db.query('reset role');await db.query('drop trigger reject_reallocation_audit_test on audit_logs; drop function public.reject_reallocation_audit_test()');}
+});
+
+it.each([true,false])('serializes concurrent requests (same identity: %s)',async same=>{
+ const f=await seed(),v=await input(f),id=randomUUID(),other=await cluster.connect();
+ try{await login(f.actor,other);const outcomes=await Promise.allSettled([post(f,v,id),post(f,v,same?id:randomUUID(),other)]);expect(outcomes.filter(x=>x.status==='fulfilled')).toHaveLength(same?2:1);if(!same)expect(String((outcomes.find(x=>x.status==='rejected') as PromiseRejectedResult).reason)).toContain('SnapshotChanged');
+ const a=await review(f);expect(f.bills.map(id=>Number(a.state.receivables.find((r:{id:string})=>r.id===id).paid_amount_xof))).toEqual([950000,850000,0]);
+ }finally{await other.end();}
 });
