@@ -437,6 +437,10 @@
     {
       "file": "20261224134050_editable_unit_notes.sql",
       "sha256": "e381a0c3999aa26ea6e33bbb8fce84e6f482e0536eee1ce09e80ea2487bb5b33"
+    },
+    {
+      "file": "20261228104637_lease_rent_receipt_reallocation.sql",
+      "sha256": "b77276f67f1885fa956fb1845c30acac5859ecc280f9f9a8d71764ec4f29f7a0"
     }
   ],
   "excluded": [
